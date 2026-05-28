@@ -1,0 +1,69 @@
+# TODO: manifiesto del despliegue en la nube.
+#
+# Reglas innegociables del spec:
+#   - Toda la configuración del clúster declarada en YAML (no consola web).
+#   - >= 3 réplicas del backend, balanceadas por el Service de Kubernetes.
+#   - Imagen del registro con tag inmutable (no `latest`).
+#   - `requests` y `limits` de CPU y memoria declarados.
+#
+# Este archivo es un esqueleto. Sustituyan los valores TODO y agreguen
+# los manifiestos faltantes: frontend Deployment+Service, Ingress, ConfigMap.
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+  labels:
+    app: backend
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: backend
+  template:
+    metadata:
+      labels:
+        app: backend
+    spec:
+      containers:
+        - name: backend
+          # TODO: registro real + tag inmutable (no latest)
+          image: ghcr.io/TODO/mancala-backend:v1.0.0
+          ports:
+            - containerPort: 8000
+          env:
+            - name: MOTOR_URL
+              value: "http://motor:9000"
+            - name: OMP_NUM_THREADS
+              value: "2"
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: 8000
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8000
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "256Mi"
+            limits:
+              cpu: "1000m"
+              memory: "512Mi"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: backend
+spec:
+  selector:
+    app: backend
+  ports:
+    - port: 80
+      targetPort: 8000
+  type: LoadBalancer

@@ -1,0 +1,44 @@
+# TODO: docker-compose para levantar la aplicación completa con un solo
+# comando. El grupo debe completarlo con la configuración real:
+#   - Imágenes (build path o tag del registro).
+#   - Puertos expuestos.
+#   - Variables de entorno (OMP_NUM_THREADS, URL interna del motor).
+#   - Healthchecks.
+#   - Red interna (Docker Compose la crea por defecto).
+#
+# Una persona externa al grupo debe poder reproducir el despliegue con:
+#   docker compose -f deploy/local/docker-compose.yml up --build
+
+services:
+  motor:
+    build:
+      context: ../../motor
+    environment:
+      OMP_NUM_THREADS: "4"
+    # TODO: descomentar cuando el motor exponga un endpoint
+    # expose:
+    #   - "9000"
+    # healthcheck:
+    #   test: ["CMD", "curl", "-fsS", "http://localhost:9000/healthz"]
+    #   interval: 10s
+
+  backend:
+    build:
+      context: ../../backend
+    ports:
+      - "8000:8000"
+    environment:
+      MOTOR_URL: "http://motor:9000"
+    depends_on:
+      - motor
+    # healthcheck:
+    #   test: ["CMD", "curl", "-fsS", "http://localhost:8000/healthz"]
+    #   interval: 10s
+
+  frontend:
+    build:
+      context: ../../frontend
+    ports:
+      - "8080:80"
+    depends_on:
+      - backend

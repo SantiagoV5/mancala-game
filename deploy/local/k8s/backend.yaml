@@ -1,0 +1,57 @@
+# TODO: manifiestos para Kubernetes local (kind / minikube / k3d).
+#
+# Este archivo es un esqueleto. El grupo debe:
+#   - Sustituir la imagen por la real del registro.
+#   - Ajustar `replicas` >= 3 (requisito del spec).
+#   - Declarar `liveness` y `readiness` probes apuntando a /healthz, /readyz.
+#   - Declarar `requests` y `limits` de CPU y memoria.
+#   - Agregar otros recursos: frontend Deployment+Service, ConfigMap.
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+  labels:
+    app: backend
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: backend
+  template:
+    metadata:
+      labels:
+        app: backend
+    spec:
+      containers:
+        - name: backend
+          image: TODO/mancala-backend:dev
+          ports:
+            - containerPort: 8000
+          env:
+            - name: MOTOR_URL
+              value: "http://motor:9000"
+          # TODO: probes y recursos
+          # readinessProbe:
+          #   httpGet:
+          #     path: /readyz
+          #     port: 8000
+          # livenessProbe:
+          #   httpGet:
+          #     path: /healthz
+          #     port: 8000
+          # resources:
+          #   requests: { cpu: "200m", memory: "256Mi" }
+          # limits:   { cpu: "1000m", memory: "512Mi" }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: backend
+spec:
+  selector:
+    app: backend
+  ports:
+    - port: 8000
+      targetPort: 8000
+  type: NodePort

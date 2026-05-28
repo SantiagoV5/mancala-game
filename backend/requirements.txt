@@ -1,0 +1,17 @@
+# TODO: el grupo elige FastAPI o Flask y ajusta esta lista.
+# Mantener versiones pinneadas para que el build sea reproducible.
+
+# Ejemplo (FastAPI):
+# fastapi==0.115.0
+# uvicorn[standard]==0.30.6
+# pydantic==2.9.2
+# httpx==0.27.2
+
+# Ejemplo (Flask):
+# flask==3.0.3
+# flask-cors==5.0.0
+# marshmallow==3.22.0
+# gunicorn==23.0.0
+
+# Pruebas
+# pytest==8.3.3
