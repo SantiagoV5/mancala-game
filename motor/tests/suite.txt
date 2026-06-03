@@ -1,14 +1,5 @@
-# Posiciones fijas para el benchmark y las pruebas de equivalencia.
-#
-# Formato por línea (14 enteros separados por coma):
-#   p0,p1,p2,p3,p4,p5,K0,p6,p7,p8,p9,p10,p11,K1
-#
-# Donde p0..p5 son los hoyos del jugador 0, K0 su kalaha,
-#       p6..p11 los hoyos del jugador 1, K1 su kalaha.
-#
-# Apertura estándar Kalah(6,4):
-4,4,4,4,4,4,0,4,4,4,4,4,4,0
-
-# TODO: el grupo debe agregar al menos 10 posiciones representativas
-# (medio juego, finales, posiciones con captura inminente, etc.) para que
-# las mediciones sean comparables entre versiones secuencial y paralela.
+4 4 4 4 4 4 0 4 4 4 4 4 4 0
+6 0 3 5 2 1 9 0 4 0 2 6 1 7
+1 2 0 4 0 3 11 5 1 2 0 0 4 8
+1 0 0 0 2 0 15 0 1 0 0 0 5 10
+0 0 1 0 2 0 5 0 0 4 0 0 0 3
