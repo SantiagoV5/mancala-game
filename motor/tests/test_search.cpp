@@ -232,11 +232,184 @@ void test_multiple_positions() {
     }
 }
 
+// ═════════════════════════════════════════════════════════════════════════════
+// PRUEBAS PARA ALFA-BETA
+// ═════════════════════════════════════════════════════════════════════════════
+
+// ─── Test AB 1: movimiento legal ──────────────────────────────────────────────
+void test_alphabeta_move_is_legal() {
+    Board::Pits pits{};
+    pits[0] = 1;
+    pits[7] = 1;
+    pits[STORE_0] = 10;
+    pits[STORE_1] = 10;
+
+    Board b(pits, Player::P0);
+    Searcher s;
+    SearchResult result = s.alphabeta(b, 0);
+
+    auto legal = b.legalMoves();
+    bool found = false;
+    for (int m : legal) {
+        if (result.move == m) {
+            found = true;
+            break;
+        }
+    }
+    CHECK(found, "alfabeta profundidad 0: movimiento en conjunto legal");
+}
+
+// ─── Test AB 2: Minimax y Alfa-Beta devuelven mismo resultado ────────────────
+void test_minimax_vs_alphabeta_depth0() {
+    Board::Pits pits{};
+    pits[0] = 1;
+    pits[7] = 1;
+    pits[STORE_0] = 10;
+    pits[STORE_1] = 10;
+
+    Board b(pits, Player::P0);
+    Searcher s;
+
+    SearchResult mm_result = s.minimax(b, 0);
+    SearchResult ab_result = s.alphabeta(b, 0);
+
+    CHECK(mm_result.move == ab_result.move, 
+          "profundidad 0: Minimax y Alfa-Beta devuelven mismo movimiento");
+    CHECK(mm_result.score == ab_result.score, 
+          "profundidad 0: Minimax y Alfa-Beta devuelven mismo score");
+}
+
+// ─── Test AB 3: Minimax y Alfa-Beta profundidad 1 ────────────────────────────
+void test_minimax_vs_alphabeta_depth1() {
+    Board::Pits pits{};
+    pits[1] = 1;
+    pits[8] = 1;
+    pits[STORE_0] = 10;
+    pits[STORE_1] = 10;
+
+    Board b(pits, Player::P0);
+    Searcher s;
+
+    SearchResult mm_result = s.minimax(b, 1);
+    SearchResult ab_result = s.alphabeta(b, 1);
+
+    CHECK(mm_result.move == ab_result.move, 
+          "profundidad 1: Minimax y Alfa-Beta devuelven mismo movimiento");
+    CHECK(mm_result.score == ab_result.score, 
+          "profundidad 1: Minimax y Alfa-Beta devuelven mismo score");
+}
+
+// ─── Test AB 4: estadísticas de Alfa-Beta ────────────────────────────────────
+void test_alphabeta_stats() {
+    Board::Pits pits{};
+    pits[0] = 1;
+    pits[7] = 1;
+    pits[STORE_0] = 10;
+    pits[STORE_1] = 10;
+
+    Board b(pits, Player::P0);
+    Searcher s;
+
+    SearchResult result = s.alphabeta(b, 1);
+    SearchStats stats = s.getLastStats();
+
+    CHECK(stats.nodes_explored > 0, "alfabeta: nodes_explored > 0");
+    CHECK(stats.pruning_count >= 0, "alfabeta: pruning_count >= 0");
+}
+
+// ─── Test AB 5: posición terminal ─────────────────────────────────────────────
+void test_alphabeta_terminal() {
+    Board::Pits pits{};
+    pits[STORE_0] = 20;
+    pits[STORE_1] = 18;
+
+    Board b(pits, Player::P0);
+    Searcher s;
+
+    SearchResult result = s.alphabeta(b, 5);
+
+    CHECK(result.move == -1, "alfabeta posición terminal: move == -1");
+    CHECK(result.score == (20 - 18), "alfabeta posición terminal: score == 2");
+}
+
+// ─── Test AB 6: P0 con ventaja ────────────────────────────────────────────────
+void test_alphabeta_p0_advantage() {
+    Board::Pits pits{};
+    pits[0] = 1;
+    pits[STORE_0] = 15;
+    pits[7] = 1;
+    pits[STORE_1] = 3;
+
+    Board b(pits, Player::P0);
+    Searcher s;
+    SearchResult result = s.alphabeta(b, 0);
+
+    auto legal = b.legalMoves();
+    bool found = false;
+    for (int m : legal) {
+        if (result.move == m) {
+            found = true;
+            break;
+        }
+    }
+    CHECK(found, "alfabeta P0 ventaja: movimiento legal");
+    CHECK(result.score > 0, "alfabeta P0 ventaja: score > 0");
+}
+
+// ─── Test AB 7: profundidades crecientes ──────────────────────────────────────
+void test_alphabeta_increasing_depths() {
+    Board::Pits pits{};
+    pits[1] = 1;
+    pits[8] = 1;
+    pits[STORE_0] = 10;
+    pits[STORE_1] = 10;
+
+    Board b(pits, Player::P0);
+    Searcher s;
+
+    SearchResult r0 = s.alphabeta(b, 0);
+    SearchResult r1 = s.alphabeta(b, 1);
+
+    auto legal = b.legalMoves();
+    bool r0_legal = false, r1_legal = false;
+
+    for (int m : legal) {
+        if (r0.move == m) r0_legal = true;
+        if (r1.move == m) r1_legal = true;
+    }
+
+    CHECK(r0_legal, "alfabeta profundidad 0: movimiento legal");
+    CHECK(r1_legal, "alfabeta profundidad 1: movimiento legal");
+}
+
+// ─── Test AB 8: Comparación múltiples posiciones ────────────────────────────
+void test_alphabeta_vs_minimax_multiple() {
+    for (int p = 0; p < 2; ++p) {
+        Board::Pits pits{};
+        pits[p] = 1;
+        pits[7 + p] = 1;
+        pits[STORE_0] = 8;
+        pits[STORE_1] = 8;
+
+        Board b(pits, Player::P0);
+        Searcher s;
+
+        SearchResult mm = s.minimax(b, 0);
+        SearchResult ab = s.alphabeta(b, 0);
+
+        CHECK(mm.move == ab.move, 
+              "posición " + std::to_string(p) + ": Minimax y Alfa-Beta mismo movimiento");
+        CHECK(mm.score == ab.score, 
+              "posición " + std::to_string(p) + ": Minimax y Alfa-Beta mismo score");
+    }
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 
 int main() {
-    std::cout << "=== Suite de pruebas Searcher Minimax ===\n\n";
+    std::cout << "=== Suite de pruebas Searcher Minimax y Alfa-Beta ===\n\n";
 
+    std::cout << "--- Pruebas Minimax ---\n\n";
     test_depth_zero();
     test_move_is_legal();
     test_terminal_position();
@@ -246,7 +419,17 @@ int main() {
     test_shallow_search_depth1();
     test_multiple_positions();
 
-    std::cout << "\n--- Resultado: "
+    std::cout << "\n--- Pruebas Alfa-Beta ---\n\n";
+    test_alphabeta_move_is_legal();
+    test_minimax_vs_alphabeta_depth0();
+    test_minimax_vs_alphabeta_depth1();
+    test_alphabeta_stats();
+    test_alphabeta_terminal();
+    test_alphabeta_p0_advantage();
+    test_alphabeta_increasing_depths();
+    test_alphabeta_vs_minimax_multiple();
+
+    std::cout << "\n--- Resumen Final: "
               << (tests_run - tests_failed) << "/" << tests_run
               << " pruebas pasaron";
     if (tests_failed > 0)
@@ -255,3 +438,4 @@ int main() {
 
     return tests_failed > 0 ? 1 : 0;
 }
+
