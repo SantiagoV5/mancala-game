@@ -2,61 +2,97 @@
 
 ## Visión general del sistema
 
-<!--
-Describan la arquitectura del sistema en una o dos páginas: qué problema resuelve,
-qué componentes lo conforman y cómo se comunican entre ellos. Cada componente
-debe estar en su propio contenedor; no se acepta acoplar el motor al backend
-en el mismo proceso (`pybind11`, `ctypes`).
--->
+El sistema implementa un motor de Mancala/Kalah(6,4) con separación modular por
+contenedor. La arquitectura tiene tres componentes principales: frontend web,
+backend HTTP (FastAPI) y motor de búsqueda (C++/OpenMP).
+
+La comunicación entre backend y motor se realiza por red de clúster mediante
+HTTP interno (`MOTOR_URL`), sin acoplar el motor al backend en el mismo proceso.
+Esta decisión permite escalar backend y motor de forma independiente y respeta
+la restricción de separación de componentes del proyecto.
 
 ## Diagrama de orquestación
 
 ```mermaid
 flowchart LR
     user[Usuario] --> front[Frontend nginx]
-    user -->|fetch JSON + CORS| api[Backend FastAPI/Flask]
-    api -->|HTTP/gRPC| motor[Motor C++/OpenMP]
-    api --> db[(Base de Datos opcional)]
+        user -->|fetch JSON + CORS| api[Backend FastAPI]
+        api -->|POST /move, GET /healthz| motor[Motor C++/OpenMP]
 ```
-
-<!--
-Reemplacen el diagrama por uno propio que refleje el sistema real, incluyendo
-réplicas, Services de Kubernetes y, si aplica, la base de datos.
--->
 
 ## Componentes
 
 ### Motor (C++ / OpenMP)
 
-<!-- Responsabilidades, endpoint interno, dependencias, cómo se construye y prueba. -->
+Componente de cómputo intensivo. Calcula la jugada óptima con Minimax + poda
+Alfa-Beta y expone endpoints HTTP internos consumidos por el backend.
 
 ### Backend (Python + FastAPI o Flask)
 
-<!-- Endpoints públicos, validación con pydantic/marshmallow, política de CORS. -->
+Wrapper HTTP público del sistema. Responsabilidades principales:
+
+- Validar request/response con `pydantic`.
+- Exponer el contrato API del proyecto (`/move`, `/healthz`, `/readyz`, `/metrics`).
+- Delegar el cálculo al motor por red de clúster (`MOTOR_URL`).
+- Aplicar política CORS explícita para frontend local y nube.
+- Normalizar códigos de error HTTP (`422`, `502`, `503`).
+- Agregar métricas en memoria en formato Prometheus.
 
 ### Frontend (HTML/JS o React)
 
-<!-- Servidor web, cómo consume la API pública, dónde se sirve. -->
+Cliente web servido por `nginx`. Consume el backend por HTTP con payload JSON,
+sin acceso directo al servicio interno del motor.
 
 ### Base de datos (opcional)
 
-<!-- Si se incluye, motor de base de datos, esquema, inicialización, volumen. -->
+No aplica en esta versión del proyecto.
 
 ## Contrato del API REST
 
-| Endpoint    | Método | Entrada                                  | Salida                                       |
-| ----------- | ------ | ---------------------------------------- | -------------------------------------------- |
-| `/move`     | POST   | `{ board, side, depth, threads }`        | `{ move, evaluation, elapsed_ms, stats }`    |
-| `/healthz`  | GET    | —                                        | `200` si el proceso está vivo                |
-| `/readyz`   | GET    | —                                        | `200` si el motor responde                   |
-| `/metrics`  | GET    | —                                        | métricas agregadas del motor                 |
+| Endpoint    | Método | Entrada                           | Salida |
+| ----------- | ------ | --------------------------------- | ------ |
+| `/move`     | POST   | `{ board, side, depth, threads }` | `{ move, evaluation, elapsed_ms, stats: { nodes, prunes }, threads_used }` |
+| `/healthz`  | GET    | —                                 | `{ "status": "ok" }` |
+| `/readyz`   | GET    | —                                 | `{ "status": "ready", "motor_url": "..." }` cuando el motor responde `200` en su `/healthz` |
+| `/metrics`  | GET    | —                                 | Texto plano Prometheus con contadores agregados |
 
-<!-- Documenten cualquier endpoint adicional y los códigos de estado HTTP que devuelve cada uno. -->
+### Payload de entrada (`POST /move`)
+
+```json
+{
+    "board": [4,4,4,4,4,4,0,4,4,4,4,4,4,0],
+    "side": 0,
+    "depth": 8,
+    "threads": 4
+}
+```
+
+Restricciones de validación:
+
+- `board`: exactamente 14 enteros, sin negativos, suma total mayor a 0.
+- `side`: `0` o `1`.
+- `depth`: rango `1..20`.
+- `threads`: rango `1..64`.
+
+### Códigos HTTP relevantes
+
+- `200`: solicitud exitosa.
+- `422`: error de validación del schema JSON de entrada.
+- `502`: el motor respondió con payload inválido o con error HTTP.
+- `503`: backend sin conectividad con el motor o timeout.
 
 ## Política de CORS
 
-<!--
-Especifiquen los orígenes permitidos en local y en la nube, los métodos
-habilitados (GET, POST, OPTIONS), el manejo del preflight y por qué eligieron
-esos orígenes. No se acepta el comodín "*".
--->
+La política CORS se declara con `CORSMiddleware` en el backend:
+
+- Orígenes permitidos explícitos por variable `CORS_ORIGINS` (separados por coma).
+- Se incluye siempre `http://localhost:8080` para desarrollo local.
+- En nube debe incluirse el dominio público del frontend (por ejemplo
+    `https://mancala.midominio.cloud`).
+- No se utiliza `*` en producción.
+- Métodos permitidos: `GET`, `POST`, `OPTIONS`.
+- Headers permitidos: `Content-Type`.
+- Se soporta preflight `OPTIONS` para `POST` JSON.
+
+Esta configuración cumple el requisito de Same-Origin Policy del navegador y
+evita abrir el API a orígenes no autorizados.
