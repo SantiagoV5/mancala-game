@@ -9,6 +9,17 @@
 # Este archivo es un esqueleto. Sustituyan los valores TODO y agreguen
 # los manifiestos faltantes: frontend Deployment+Service, Ingress, ConfigMap.
 
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: backend-config
+data:
+  MOTOR_URL: "http://motor:9000"
+  CORS_ORIGINS: "https://mancala.midominio.cloud"
+  OMP_NUM_THREADS: "2"
+  DEFAULT_DEPTH: "8"
+---
+
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -31,11 +42,9 @@ spec:
           image: ghcr.io/TODO/mancala-backend:v1.0.0
           ports:
             - containerPort: 8000
-          env:
-            - name: MOTOR_URL
-              value: "http://motor:9000"
-            - name: OMP_NUM_THREADS
-              value: "2"
+          envFrom:
+            - configMapRef:
+                name: backend-config
           readinessProbe:
             httpGet:
               path: /readyz

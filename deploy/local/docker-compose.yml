@@ -15,9 +15,9 @@ services:
       context: ../../motor
     environment:
       OMP_NUM_THREADS: "4"
-    # TODO: descomentar cuando el motor exponga un endpoint
-    # expose:
-    #   - "9000"
+    expose:
+      - "9000"
+    # Cuando el motor implemente /healthz, puede añadirse este healthcheck:
     # healthcheck:
     #   test: ["CMD", "curl", "-fsS", "http://localhost:9000/healthz"]
     #   interval: 10s
@@ -29,6 +29,7 @@ services:
       - "8000:8000"
     environment:
       MOTOR_URL: "http://motor:9000"
+      CORS_ORIGINS: "http://localhost:8080"
     depends_on:
       - motor
     # healthcheck:
