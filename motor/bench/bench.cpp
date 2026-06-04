@@ -1,3 +1,27 @@
+// bench/bench.cpp
+//
+// Benchmark independiente del motor Kalah(6,4).
+// Ejecuta Minimax y Alfa-Beta (secuencial y paralelo con OpenMP) sobre un
+// conjunto de posiciones fijas y reporta métricas reproducibles.
+//
+// Uso:
+//   mancala_bench --depth N --positions ARCHIVO [--threads N] [--csv ARCHIVO]
+//
+// Opciones:
+//   --depth N        Profundidad de búsqueda (requerido, N > 0).
+//   --positions PATH Archivo de posiciones de prueba (requerido).
+//   --threads N      Hilos OpenMP para Alfa-Beta paralelo (por defecto: 1).
+//                    Tiene prioridad sobre la variable OMP_NUM_THREADS.
+//   --csv PATH       Guardar resultados en CSV (opcional).
+//
+// Formato del archivo de posiciones (suite.txt):
+//   - Líneas que empiezan con '#' son comentarios y se ignoran.
+//   - Líneas vacías se ignoran.
+//   - Cada posición válida tiene 14 enteros (estado del tablero) y,
+//     opcionalmente, un 15.º entero que indica el jugador al turno:
+//       1 → Player1,  2 → Player2.
+//     Si la 15.ª columna no está presente, el jugador se infiere del estado.
+
 #include "../src/board.h"
 #include "../src/engine.h"
 
@@ -13,21 +37,36 @@
 
 namespace {
 
+// ── Estructura de posición ────────────────────────────────────────────────────
+
 struct Position {
-    Board::State state{};
+    Board::State  state{};
+    Board::Player player = Board::Player::Player1;
 };
+
+// ── Ayuda de uso ──────────────────────────────────────────────────────────────
 
 void print_usage(const char* program) {
     std::cerr
-        << "Usage:\n"
-        << program
-        << " --depth N --positions path/to/suite.txt [--csv output.csv]\n";
+        << "Uso:\n"
+        << "  " << program
+        << " --depth N --positions ARCHIVO"
+           " [--threads N] [--csv ARCHIVO]\n\n"
+        << "Opciones:\n"
+        << "  --depth N        Profundidad de busqueda (requerido, N > 0)\n"
+        << "  --positions PATH Archivo de posiciones de prueba (requerido)\n"
+        << "  --threads N      Hilos OpenMP para Alfa-Beta paralelo"
+           " (por defecto: 1)\n"
+        << "  --csv PATH       Guardar resultados en CSV (opcional)\n";
 }
+
+// ── Parseo de argumentos CLI ──────────────────────────────────────────────────
 
 bool parse_args(
     int argc,
     char** argv,
     int& depth,
+    int& threads,
     std::string& positions_path,
     std::string& csv_path)
 {
@@ -35,24 +74,23 @@ bool parse_args(
         const std::string arg = argv[i];
 
         if (arg == "--depth") {
-            if (i + 1 >= argc) {
-                return false;
-            }
+            if (i + 1 >= argc) return false;
             depth = std::stoi(argv[++i]);
         }
+        else if (arg == "--threads") {
+            if (i + 1 >= argc) return false;
+            threads = std::stoi(argv[++i]);
+        }
         else if (arg == "--positions") {
-            if (i + 1 >= argc) {
-                return false;
-            }
+            if (i + 1 >= argc) return false;
             positions_path = argv[++i];
         }
         else if (arg == "--csv") {
-            if (i + 1 >= argc) {
-                return false;
-            }
+            if (i + 1 >= argc) return false;
             csv_path = argv[++i];
         }
         else {
+            std::cerr << "Argumento desconocido: " << arg << "\n";
             return false;
         }
     }
@@ -60,118 +98,167 @@ bool parse_args(
     return depth > 0 && !positions_path.empty();
 }
 
+// ── Inferencia de jugador cuando no hay columna 15 ────────────────────────────
+//
+// Heurística de último recurso: si el lado de Player1 está completamente vacío
+// pero el de Player2 no, asume que le toca a Player2. En cualquier otro caso
+// asume Player1. Solo se usa cuando el archivo omite la columna de jugador.
+
+Board::Player infer_player(const Board::State& state) {
+    const Board board_tmp(state);
+    const bool p1_empty = board_tmp.pit_count(Board::Player::Player1) == 0;
+    const bool p2_has   = board_tmp.pit_count(Board::Player::Player2) > 0;
+    if (p1_empty && p2_has) {
+        return Board::Player::Player2;
+    }
+    return Board::Player::Player1;
+}
+
+// ── Carga de posiciones ───────────────────────────────────────────────────────
+
 std::vector<Position> load_positions(const std::string& path) {
     std::ifstream input(path);
     if (!input) {
         throw std::runtime_error(
-            "cannot open positions file: " + path);
+            "No se puede abrir el archivo de posiciones: " + path);
     }
 
     std::vector<Position> positions;
     std::string line;
+    int line_number = 0;
 
     while (std::getline(input, line)) {
-        if (line.empty()) {
+        ++line_number;
+
+        // Ignorar líneas vacías y comentarios (comienzan con '#')
+        if (line.empty() || line[0] == '#') {
             continue;
         }
 
         std::istringstream stream(line);
-        Position position;
+        Position pos;
 
+        // Leer los 14 enteros del tablero
         for (int i = 0; i < Board::kBoardSize; ++i) {
-            if (!(stream >> position.state[
-                    static_cast<std::size_t>(i)])) {
+            if (!(stream >> pos.state[static_cast<std::size_t>(i)])) {
                 throw std::runtime_error(
-                    "invalid position line: " + line);
+                    "Linea " + std::to_string(line_number)
+                    + ": se esperaban 14 enteros, formato invalido: " + line);
             }
         }
 
-        int extra = 0;
-        if (stream >> extra) {
-            throw std::runtime_error(
-                "position line has more than 14 integers: "
-                + line);
+        // Columna 15 opcional: jugador al turno (1 = Player1, 2 = Player2)
+        int player_col = 0;
+        if (stream >> player_col) {
+            if (player_col == 1) {
+                pos.player = Board::Player::Player1;
+            } else if (player_col == 2) {
+                pos.player = Board::Player::Player2;
+            } else {
+                throw std::runtime_error(
+                    "Linea " + std::to_string(line_number)
+                    + ": columna de jugador invalida (esperado 1 o 2),"
+                      " recibido: " + std::to_string(player_col));
+            }
+
+            // Verificar que no haya columnas inesperadas adicionales
+            int extra = 0;
+            if (stream >> extra) {
+                throw std::runtime_error(
+                    "Linea " + std::to_string(line_number)
+                    + ": demasiadas columnas (maximo 15): " + line);
+            }
+        } else {
+            // Sin columna de jugador: inferir heurísticamente
+            pos.player = infer_player(pos.state);
         }
 
-        positions.push_back(position);
+        positions.push_back(pos);
+    }
+
+    if (positions.empty()) {
+        throw std::runtime_error(
+            "El archivo no contiene posiciones validas: " + path);
     }
 
     return positions;
 }
 
-Board::Player infer_player_to_move(const Board& board) {
-    const bool player1_empty =
-        board.pit_count(Board::Player::Player1) == 0;
-
-    const bool player2_empty =
-        board.pit_count(Board::Player::Player2) == 0;
-
-    if (player1_empty && !player2_empty) {
-        return Board::Player::Player2;
-    }
-
-    return Board::Player::Player1;
-}
+// ── Helpers de formato ────────────────────────────────────────────────────────
 
 std::string player_name(Board::Player player) {
-    return player == Board::Player::Player1
-        ? "P1"
-        : "P2";
+    return player == Board::Player::Player1 ? "P1" : "P2";
 }
 
-} // namespace
+} // namespace anónimo
+
+// ── Punto de entrada ──────────────────────────────────────────────────────────
 
 int main(int argc, char** argv) {
-    int depth = 0;
+    int         depth   = 0;
+    int         threads = 0;   // 0 = no especificado por CLI
     std::string positions_path;
     std::string csv_path;
 
-    if (!parse_args(
-            argc,
-            argv,
-            depth,
-            positions_path,
-            csv_path))
-    {
+    if (!parse_args(argc, argv, depth, threads, positions_path, csv_path)) {
         print_usage(argv[0]);
         return 1;
     }
 
-    int threads = 1;
-
-    if (const char* env_threads =
-            std::getenv("OMP_NUM_THREADS"))
-    {
-        const int parsed = std::atoi(env_threads);
-        if (parsed > 0) {
-            threads = parsed;
+    // Resolución de hilos:
+    //   1) --threads N tiene prioridad máxima.
+    //   2) Si no se especificó, usar OMP_NUM_THREADS como fallback.
+    //   3) Si tampoco está definida, usar 1 (secuencial).
+    if (threads <= 0) {
+        if (const char* env = std::getenv("OMP_NUM_THREADS")) {
+            const int parsed = std::atoi(env);
+            if (parsed > 0) {
+                threads = parsed;
+            }
         }
     }
+    if (threads < 1) threads = 1;
 
+#ifdef _OPENMP
+    std::cout
+        << "========================================\n"
+        << "OpenMP HABILITADO\n"
+        << "Version  : " << _OPENMP << "\n"
+        << "Hilos    : " << threads << "\n"
+        << "Depth    : " << depth   << "\n"
+        << "========================================\n\n";
+#else
+    std::cout
+        << "========================================\n"
+        << "OpenMP DESHABILITADO — modo secuencial\n"
+        << "Depth    : " << depth << "\n"
+        << "========================================\n\n";
+    threads = 1;   // sin OpenMP, forzar 1
+#endif
+
+    // Cargar posiciones
     std::vector<Position> positions;
-
     try {
         positions = load_positions(positions_path);
     }
     catch (const std::exception& error) {
-        std::cerr << error.what() << '\n';
+        std::cerr << "Error al cargar posiciones: " << error.what() << '\n';
         return 1;
     }
 
-    std::ofstream csv;
+    std::cout << "Posiciones cargadas : " << positions.size() << "\n\n";
 
+    // Abrir CSV si se solicitó
+    std::ofstream csv;
     if (!csv_path.empty()) {
         csv.open(csv_path);
-
         if (!csv) {
             std::cerr
-                << "Cannot create csv file: "
+                << "No se puede crear el archivo CSV: "
                 << csv_path << '\n';
             return 1;
         }
-
-        csv
-            << "position,"
+        csv << "position,"
             << "player,"
             << "depth,"
             << "threads,"
@@ -186,135 +273,104 @@ int main(int argc, char** argv) {
 
     Engine engine;
 
+    // Encabezado de tabla en consola
+    const int W = 115;
     std::cout << std::left
               << std::setw(6)  << "idx"
-              << std::setw(4)  << "pl"
-              << std::setw(12) << "min_move"
+              << std::setw(5)  << "pl"
+              << std::setw(12) << "mm_move"
               << std::setw(12) << "ab_move"
-              << std::setw(14) << "min_nodes"
-              << std::setw(14) << "ab_nodes"
+              << std::setw(16) << "mm_nodes"
+              << std::setw(16) << "ab_nodes"
               << std::setw(12) << "prunes"
-              << std::setw(14) << "min_ms"
+              << std::setw(14) << "mm_ms"
               << std::setw(14) << "ab_ms"
               << std::setw(8)  << "ok"
-              << '\n';
+              << '\n'
+              << std::string(W, '-') << '\n';
 
-    for (std::size_t index = 0;
-         index < positions.size();
-         ++index)
-    {
-        const Board board(
-            positions[index].state);
+    int mismatches = 0;
 
-        const Board::Player player =
-            infer_player_to_move(board);
+    for (std::size_t idx = 0; idx < positions.size(); ++idx) {
+        const Board        board  = Board(positions[idx].state);
+        const Board::Player player = positions[idx].player;
 
-        const auto min_start =
-            std::chrono::steady_clock::now();
+        // ── Minimax ──────────────────────────────────────────────────────
+        const auto mm_t0 = std::chrono::steady_clock::now();
 
-        const Engine::Result minimax_result =
-            engine.minimax(
-                board,
-                player,
-                depth);
+        const Engine::Result mm_res =
+            engine.minimax(board, player, depth);
 
-        const auto min_end =
-            std::chrono::steady_clock::now();
+        const auto mm_t1 = std::chrono::steady_clock::now();
 
-        const auto ab_start =
-            std::chrono::steady_clock::now();
+        // ── Alfa-Beta (paralelo si threads > 1) ──────────────────────────
+        const auto ab_t0 = std::chrono::steady_clock::now();
 
-        const Engine::Result alpha_beta_result =
-            engine.alpha_beta(
-                board,
-                player,
-                depth,
-                threads);
+        const Engine::Result ab_res =
+            engine.alpha_beta(board, player, depth, threads);
 
-        const auto ab_end =
-            std::chrono::steady_clock::now();
+        const auto ab_t1 = std::chrono::steady_clock::now();
 
-        const auto min_ms =
+        const auto mm_ms =
             std::chrono::duration_cast<
-                std::chrono::milliseconds>(
-                min_end - min_start)
-                .count();
+                std::chrono::milliseconds>(mm_t1 - mm_t0).count();
 
         const auto ab_ms =
             std::chrono::duration_cast<
-                std::chrono::milliseconds>(
-                ab_end - ab_start)
-                .count();
+                std::chrono::milliseconds>(ab_t1 - ab_t0).count();
 
-        const bool same_move =
-            minimax_result.best_move ==
-            alpha_beta_result.best_move;
-
-        if (!same_move) {
+        const bool ok = (mm_res.best_move == ab_res.best_move);
+        if (!ok) {
+            ++mismatches;
             std::cerr
-                << "Mismatch at position "
-                << index
-                << ": minimax="
-                << minimax_result.best_move
-                << " alpha_beta="
-                << alpha_beta_result.best_move
+                << "[MISMATCH] posicion " << idx
+                << " : minimax="    << mm_res.best_move
+                << "  alphabeta="   << ab_res.best_move
                 << '\n';
-            return 2;
         }
 
         std::cout << std::left
-                  << std::setw(6)
-                  << index
-
-                  << std::setw(4)
-                  << player_name(player)
-
-                  << std::setw(12)
-                  << minimax_result.best_move
-
-                  << std::setw(12)
-                  << alpha_beta_result.best_move
-
-                  << std::setw(14)
-                  << minimax_result.nodes_visited
-
-                  << std::setw(14)
-                  << alpha_beta_result.nodes_visited
-
-                  << std::setw(12)
-                  << alpha_beta_result.prunes
-
-                  << std::setw(14)
-                  << min_ms
-
-                  << std::setw(14)
-                  << ab_ms
-
-                  << std::setw(8)
-                  << "yes"
-
+                  << std::setw(6)  << idx
+                  << std::setw(5)  << player_name(player)
+                  << std::setw(12) << mm_res.best_move
+                  << std::setw(12) << ab_res.best_move
+                  << std::setw(16) << mm_res.nodes_visited
+                  << std::setw(16) << ab_res.nodes_visited
+                  << std::setw(12) << ab_res.prunes
+                  << std::setw(14) << mm_ms
+                  << std::setw(14) << ab_ms
+                  << std::setw(8)  << (ok ? "ok" : "MISMATCH")
                   << '\n';
 
         if (csv.is_open()) {
-            csv
-                << index << ","
+            csv << idx               << ","
                 << player_name(player) << ","
-                << depth << ","
-                << threads << ","
-                << minimax_result.best_move << ","
-                << alpha_beta_result.best_move << ","
-                << minimax_result.nodes_visited << ","
-                << alpha_beta_result.nodes_visited << ","
-                << alpha_beta_result.prunes << ","
-                << min_ms << ","
-                << ab_ms
-                << '\n';
+                << depth             << ","
+                << threads           << ","
+                << mm_res.best_move  << ","
+                << ab_res.best_move  << ","
+                << mm_res.nodes_visited << ","
+                << ab_res.nodes_visited << ","
+                << ab_res.prunes     << ","
+                << mm_ms             << ","
+                << ab_ms             << '\n';
         }
     }
 
     if (csv.is_open()) {
         csv.close();
+        std::cout << "\nCSV guardado en: " << csv_path << '\n';
     }
 
+    std::cout << std::string(W, '-') << '\n';
+
+    if (mismatches > 0) {
+        std::cerr
+            << "\n[ERROR] " << mismatches
+            << " posicion(es) con discrepancia entre Minimax y Alfa-Beta.\n";
+        return 2;
+    }
+
+    std::cout << "\nTodos los movimientos son consistentes. OK\n";
     return 0;
 }
