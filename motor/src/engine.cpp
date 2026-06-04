@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <vector>
 
 #ifdef _OPENMP
 #include <omp.h>

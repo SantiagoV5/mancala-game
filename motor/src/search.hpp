@@ -18,8 +18,14 @@ struct SearchResult {
 // ─────────────────────────────────────────────────────────────────────────────
 
 struct SearchStats {
-    long long nodes_explored;   // cantidad total de nodos visitados
-    long long pruning_count;    // cantidad de podas realizadas (Alfa-Beta)
+    // Cantidad total de nodos explorados durante la búsqueda.
+    long long nodes_explored = 0;
+
+    // Cantidad de veces que ocurrió una poda alfa-beta.
+    long long pruning_count = 0;
+
+    // Tiempo total de ejecución de la búsqueda (microsegundos).
+    long long elapsed_microseconds = 0;
 };
 
 // ─────────────────────────────────────────────────────────────────────────────

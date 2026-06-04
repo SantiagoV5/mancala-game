@@ -1,5 +1,7 @@
 #include "search.hpp"
+
 #include <algorithm>
+#include <chrono>
 #include <limits>
 
 namespace kalah {
@@ -78,46 +80,95 @@ int Searcher::minimax_impl(const Board& board, int depth, bool is_maximizer) {
 }
 
 SearchResult Searcher::alphabeta(const Board& board, int max_depth) {
-    // Inicializar estadísticas
-    last_stats_ = SearchStats{0, 0};
 
-    // Obtener movimientos legales
+    // Reiniciar estadísticas
+    last_stats_ = SearchStats{};
+
+    auto start =
+        std::chrono::high_resolution_clock::now();
+
     auto moves = board.legalMoves();
 
     if (moves.empty()) {
-        return SearchResult{-1, board.score()};
+
+        auto end =
+            std::chrono::high_resolution_clock::now();
+
+        last_stats_.elapsed_microseconds =
+            std::chrono::duration_cast<
+                std::chrono::microseconds
+            >(end - start).count();
+
+        return SearchResult{
+            -1,
+            board.score()
+        };
     }
 
-    // El jugador en turno determine si es maximizador
-    bool is_maximizer = (board.currentPlayer() == Player::P0);
+    bool is_maximizer =
+        (board.currentPlayer() == Player::P0);
 
     int best_move = moves[0];
-    int best_score = is_maximizer ? std::numeric_limits<int>::min()
-                                   : std::numeric_limits<int>::max();
-    int alpha = std::numeric_limits<int>::min();
-    int beta = std::numeric_limits<int>::max();
 
-    // Evaluar cada movimiento legal
+    int best_score =
+        is_maximizer
+        ? std::numeric_limits<int>::min()
+        : std::numeric_limits<int>::max();
+
+    int alpha =
+        std::numeric_limits<int>::min();
+
+    int beta =
+        std::numeric_limits<int>::max();
+
     for (int move : moves) {
-        Board next = board.applyMove(move);
-        int eval = alphabeta_impl(next, max_depth - 1, alpha, beta, next.currentPlayer() == Player::P0);
+
+        Board next =
+            board.applyMove(move);
+
+        int eval =
+            alphabeta_impl(
+                next,
+                max_depth - 1,
+                alpha,
+                beta,
+                next.currentPlayer() == Player::P0
+            );
 
         if (is_maximizer) {
+
             if (eval > best_score) {
                 best_score = eval;
                 best_move = move;
             }
-            alpha = std::max(alpha, best_score);
+
+            alpha =
+                std::max(alpha, best_score);
+
         } else {
+
             if (eval < best_score) {
                 best_score = eval;
                 best_move = move;
             }
-            beta = std::min(beta, best_score);
+
+            beta =
+                std::min(beta, best_score);
         }
     }
 
-    return SearchResult{best_move, best_score};
+    auto end =
+        std::chrono::high_resolution_clock::now();
+
+    last_stats_.elapsed_microseconds =
+        std::chrono::duration_cast<
+            std::chrono::microseconds
+        >(end - start).count();
+
+    return SearchResult{
+        best_move,
+        best_score
+    };
 }
 
 int Searcher::alphabeta_impl(const Board& board, int depth, int alpha, int beta, bool is_maximizer) {

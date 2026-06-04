@@ -317,6 +317,41 @@ void test_alphabeta_stats() {
     CHECK(stats.pruning_count >= 0, "alfabeta: pruning_count >= 0");
 }
 
+
+// ─── Test AB 5: tiempo de ejecución registrado ──────────────────────────────
+void test_alphabeta_elapsed_time() {
+
+    Board::Pits pits{};
+
+    pits[0] = 1;
+    pits[7] = 1;
+
+    pits[STORE_0] = 10;
+    pits[STORE_1] = 10;
+
+    Board b(
+        pits,
+        Player::P0
+    );
+
+    Searcher s;
+
+    s.alphabeta(
+        b,
+        1
+    );
+
+    SearchStats stats =
+        s.getLastStats();
+
+    CHECK(
+        stats.elapsed_microseconds >= 0,
+        "alfabeta: elapsed_microseconds registrado"
+    );
+}
+
+
+
 // ─── Test AB 5: posición terminal ─────────────────────────────────────────────
 void test_alphabeta_terminal() {
     Board::Pits pits{};
@@ -331,6 +366,8 @@ void test_alphabeta_terminal() {
     CHECK(result.move == -1, "alfabeta posición terminal: move == -1");
     CHECK(result.score == (20 - 18), "alfabeta posición terminal: score == 2");
 }
+
+
 
 // ─── Test AB 6: P0 con ventaja ────────────────────────────────────────────────
 void test_alphabeta_p0_advantage() {
@@ -423,8 +460,11 @@ int main() {
     test_alphabeta_move_is_legal();
     test_minimax_vs_alphabeta_depth0();
     test_minimax_vs_alphabeta_depth1();
+    
     test_alphabeta_stats();
+    test_alphabeta_elapsed_time();
     test_alphabeta_terminal();
+
     test_alphabeta_p0_advantage();
     test_alphabeta_increasing_depths();
     test_alphabeta_vs_minimax_multiple();
