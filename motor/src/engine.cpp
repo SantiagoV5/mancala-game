@@ -2,9 +2,10 @@
 
 #include <algorithm>
 #include <limits>
+#include <vector>
 
-#ifdef _OPENMP
-#include <omp.h>
+#ifndef _OPENMP
+#warning "Compiling without OpenMP support."
 #endif
 
 namespace {
@@ -38,7 +39,7 @@ Engine::Result Engine::minimax(const Board& board, Board::Player player, int dep
         Board next = board.apply_move(move, player, &extra_turn);
         Board::Player next_player = extra_turn ? player : (player == Board::Player::Player1 ? Board::Player::Player2 : Board::Player::Player1);
 
-        std::uint64_t branch_nodes = 1;
+        std::uint64_t branch_nodes = 0;
         const double score = minimax_search(next, next_player, player, depth - 1, branch_nodes);
         result.nodes_visited += branch_nodes;
 
@@ -75,7 +76,7 @@ Engine::Result Engine::alpha_beta(const Board& board, Board::Player player, int 
             Board next = board.apply_move(move, player, &extra_turn);
             Board::Player next_player = extra_turn ? player : (player == Board::Player::Player1 ? Board::Player::Player2 : Board::Player::Player1);
 
-            std::uint64_t branch_nodes = 1;
+            std::uint64_t branch_nodes = 0;
             std::uint64_t branch_prunes = 0;
             const double score = alpha_beta_search(next, next_player, player, depth - 1, kNegativeInfinity, kPositiveInfinity, branch_nodes, branch_prunes);
             result.nodes_visited += branch_nodes;
@@ -111,7 +112,7 @@ Engine::Result Engine::alpha_beta(const Board& board, Board::Player player, int 
         Board next = board.apply_move(move, player, &extra_turn);
         Board::Player next_player = extra_turn ? player : (player == Board::Player::Player1 ? Board::Player::Player2 : Board::Player::Player1);
 
-        std::uint64_t branch_nodes = 1;
+        std::uint64_t branch_nodes = 0;
         std::uint64_t branch_prunes = 0;
         const double score = alpha_beta_search(next, next_player, player, depth - 1, kNegativeInfinity, kPositiveInfinity, branch_nodes, branch_prunes);
 

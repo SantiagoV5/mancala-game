@@ -1,0 +1,32 @@
+# Suite de posiciones de media partida — Kalah(6,4)
+# Formato: 14 enteros (tablero) + jugador al turno (1=P1, 2=P2)
+# Total de semillas: 48 en todas las posiciones
+#
+# Índices del tablero:
+#   0–5  → hoyos de P1 (izquierda a derecha)
+#   6    → kalaha de P1
+#   7–12 → hoyos de P2 (izquierda a derecha)
+#   13   → kalaha de P2
+#
+# POSICIÓN 0 — Inicio estándar (referencia, tablero completo sin capturas)
+4 4 4 4 4 4 0 4 4 4 4 4 4 0 1
+#
+# POSICIÓN 1 — Media partida equilibrada, turno P1
+# P1: [3,5,2,4,0,3]=17  K1=8  | P2: [1,2,4,3,5,2]=17  K2=6  | Σ=48
+3 5 2 4 0 3 8 1 2 4 3 5 2 6 1
+#
+# POSICIÓN 2 — P1 con ventaja en kalaha, varios hoyos activos, turno P2
+# P1: [0,3,6,2,5,1]=17  K1=12 | P2: [4,0,2,5,3,1]=15  K2=4  | Σ=48
+0 3 6 2 5 1 12 4 0 2 5 3 1 4 2
+#
+# POSICIÓN 3 — Distribución asimétrica, hoyo 3 con 8 semillas, turno P1
+# P1: [2,0,4,8,3,2]=19  K1=5  | P2: [3,2,0,5,4,1]=15  K2=9  | Σ=48
+2 0 4 8 3 2 5 3 2 0 5 4 1 9 1
+#
+# POSICIÓN 4 — Media-tardía, P2 con semillas concentradas, turno P2
+# P1: [5,3,2,0,4,6]=20  K1=4  | P2: [2,5,3,1,0,4]=15  K2=9  | Σ=48
+5 3 2 0 4 6 4 2 5 3 1 0 4 9 2
+#
+# POSICIÓN 5 — P1 lidera en kalaha (+10), tablero abierto, turno P1
+# P1: [1,0,3,5,2,4]=15  K1=14 | P2: [0,4,2,3,5,1]=15  K2=4  | Σ=48
+1 0 3 5 2 4 14 0 4 2 3 5 1 4 1
