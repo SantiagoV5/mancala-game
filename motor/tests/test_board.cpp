@@ -1,241 +1,238 @@
 // Suite de pruebas unitarias para Board (Kalah 6,4).
-// No depende de ningún framework externo: usa assert + conteo de fallos.
+// Usa exclusivamente la API oficial de board.h.
 //
 // Casos cubiertos:
 //   1. Estado inicial: semillas, kalahas a 0, total de semillas.
-//   2. Movimientos legales: P0 tiene exactamente 6 en apertura.
-//   3. Siembra básica: aplicar movimiento desde índice 0.
+//   2. Movimientos legales: cada jugador tiene 6 en apertura.
+//   3. Siembra básica: aplicar movimiento desde el hoyo 0.
 //   4. La kalaha del oponente se omite en la siembra circular.
 //   5. Detección de estado terminal.
-//   6. Score en posición terminal.
-//   7. Constructor desde array (posición personalizada).
+//   6. Diferencia de kalahas en posición terminal.
+//   7. Constructor desde State personalizado.
+//   8. Turno extra cuando la última semilla cae en la propia kalaha.
+//   9. Captura en hoyo propio vacío con opuesto no vacío.
+//  10. Sin captura si el hoyo opuesto está vacío.
 
-#include <cassert>
+#include "board.h"
+
 #include <iostream>
-#include <numeric>
-#include "../src/board.hpp"
+#include <string>
+#include <vector>
 
-using namespace kalah;
-
-static int tests_run    = 0;
+static int tests_run = 0;
 static int tests_failed = 0;
 
-#define CHECK(cond, msg)                                           \
-    do {                                                           \
-        ++tests_run;                                               \
-        if (!(cond)) {                                             \
-            ++tests_failed;                                        \
-            std::cerr << "[FALLO] " << msg << "\n"                \
-                      << "        " << __FILE__                   \
-                      << ":" << __LINE__ << "\n";                  \
-        } else {                                                   \
-            std::cout << "[OK]    " << msg << "\n";               \
-        }                                                          \
-    } while(0)
+#define CHECK(cond, msg)                                                     \
+    do {                                                                     \
+        ++tests_run;                                                         \
+        if (!(cond)) {                                                       \
+            ++tests_failed;                                                  \
+            std::cerr << "[FALLO] " << msg << "\n"                          \
+                      << "        " << __FILE__ << ":" << __LINE__ << "\n"; \
+        } else {                                                             \
+            std::cout << "[OK]    " << msg << "\n";                        \
+        }                                                                    \
+    } while (0)
 
-// ─── Test 1: estado inicial ───────────────────────────────────────────────────
+static Board::State empty_state() {
+    Board::State state{};
+    state.fill(0);
+    return state;
+}
+
+static int total_seeds(const Board& board) {
+    return board.pit_count(Board::Player::Player1) +
+           board.pit_count(Board::Player::Player2) +
+           board.store(Board::Player::Player1) +
+           board.store(Board::Player::Player2);
+}
+
 void test_initial_state() {
-    Board b;
+    Board board;
 
-    // Hoyos de P0
-    for (int i = 0; i < HOLES; ++i)
-        CHECK(b.pit(i) == SEEDS_INIT, "hoyo P0[" + std::to_string(i) + "] == 4");
+    const Board::State& s = board.state();
 
-    // Kalaha P0
-    CHECK(b.store(Player::P0) == 0, "kalaha P0 inicial == 0");
+    for (int i = Board::kPlayer1PitsStart; i < Board::kPlayer1Store; ++i) {
+        CHECK(s[static_cast<std::size_t>(i)] == 4,
+              "hoyo P1[" + std::to_string(i) + "] == 4");
+    }
 
-    // Hoyos de P1
-    for (int i = HOLES+1; i < STORE_1; ++i)
-        CHECK(b.pit(i) == SEEDS_INIT, "hoyo P1[" + std::to_string(i) + "] == 4");
+    CHECK(board.store(Board::Player::Player1) == 0,
+          "kalaha P1 inicial == 0");
+    CHECK(board.store(Board::Player::Player2) == 0,
+          "kalaha P2 inicial == 0");
 
-    // Kalaha P1
-    CHECK(b.store(Player::P1) == 0, "kalaha P1 inicial == 0");
+    for (int i = Board::kPlayer2PitsStart; i < Board::kPlayer2Store; ++i) {
+        CHECK(s[static_cast<std::size_t>(i)] == 4,
+              "hoyo P2[" + std::to_string(i) + "] == 4");
+    }
 
-    // Total de semillas = 6*4*2 = 48
-    int total = 0;
-    for (int i = 0; i < BOARD_SIZE; ++i) total += b.pit(i);
-    CHECK(total == HOLES * SEEDS_INIT * 2, "total de semillas == 48");
-
-    // Jugador en turno
-    CHECK(b.currentPlayer() == Player::P0, "turno inicial == P0");
+    CHECK(board.pit_count(Board::Player::Player1) == 24,
+          "P1 tiene 24 semillas en sus hoyos");
+    CHECK(board.pit_count(Board::Player::Player2) == 24,
+          "P2 tiene 24 semillas en sus hoyos");
+    CHECK(total_seeds(board) == 48, "total de semillas == 48");
 }
 
-// ─── Test 2: movimientos legales en apertura ──────────────────────────────────
 void test_legal_moves_initial() {
-    Board b;
+    Board board;
 
-    auto p0 = b.legalMoves(Player::P0);
-    CHECK(p0.size() == 6, "P0 tiene 6 movimientos legales en apertura");
+    const std::vector<int> expected_p1{0, 1, 2, 3, 4, 5};
+    const std::vector<int> expected_p2{7, 8, 9, 10, 11, 12};
 
-    auto p1 = b.legalMoves(Player::P1);
-    CHECK(p1.size() == 6, "P1 tiene 6 movimientos legales en apertura");
+    CHECK(board.legal_moves(Board::Player::Player1) == expected_p1,
+          "P1 tiene 6 movimientos legales en apertura");
+    CHECK(board.legal_moves(Board::Player::Player2) == expected_p2,
+          "P2 tiene 6 movimientos legales en apertura");
 }
 
-// ─── Test 3: siembra básica desde índice 0 ────────────────────────────────────
 void test_apply_move_pit0() {
-    Board b;
-    Board b2 = b.applyMove(0);
+    Board board;
+    Board next = board.apply_move(0, Board::Player::Player1);
 
-    // El hoyo 0 queda vacío
-    CHECK(b2.pit(0) == 0, "hoyo 0 queda vacío tras mover");
+    const Board::State& s = next.state();
 
-    // Los hoyos 1-4 deben tener una semilla más (4 semillas sembradas)
-    CHECK(b2.pit(1) == SEEDS_INIT + 1, "hoyo 1 == 5");
-    CHECK(b2.pit(2) == SEEDS_INIT + 1, "hoyo 2 == 5");
-    CHECK(b2.pit(3) == SEEDS_INIT + 1, "hoyo 3 == 5");
-    CHECK(b2.pit(4) == SEEDS_INIT + 1, "hoyo 4 == 5");
+    CHECK(s[0] == 0, "hoyo 0 queda vacío tras mover");
+    CHECK(s[1] == 5, "hoyo 1 == 5");
+    CHECK(s[2] == 5, "hoyo 2 == 5");
+    CHECK(s[3] == 5, "hoyo 3 == 5");
+    CHECK(s[4] == 5, "hoyo 4 == 5");
+    CHECK(s[5] == 4, "hoyo 5 sin cambio");
 
-    // Hoyos no alcanzados siguen igual
-    CHECK(b2.pit(5) == SEEDS_INIT, "hoyo 5 sin cambio");
-
-    // Total de semillas se conserva
-    int total = 0;
-    for (int i = 0; i < BOARD_SIZE; ++i) total += b2.pit(i);
-    CHECK(total == HOLES * SEEDS_INIT * 2, "semillas totales se conservan");
+    CHECK(next.store(Board::Player::Player1) == 0,
+          "kalaha P1 sin cambio tras mover desde 0");
+    CHECK(next.store(Board::Player::Player2) == 0,
+          "kalaha P2 sin cambio tras mover desde 0");
+    CHECK(total_seeds(next) == 48, "se conservan las 48 semillas");
 }
 
-// ─── Test 4: siembra omite kalaha del oponente ────────────────────────────────
 void test_skip_opponent_store() {
-    // Construimos una posición donde P0 mueve desde el hoyo 5 con suficientes
-    // semillas para que la siembra "cruce" la kalaha de P1 (índice 13).
-    // Hoyo 5 con 10 semillas: 5→K0(6)→7→8→9→10→11→12→[salta K1=13]→0→1→2
-    // La última semilla (semilla 10) cae en hoyo 2 (vacío) y hoyo opuesto (10) tiene 1.
-    // Esto causa captura: 1 (hoyo 2) + 1 (hoyo 10) = 2 → K0
-    // K0 ya tenía 1 (de la siembra) → K0 final = 1 + 2 = 3
-    Board::Pits pits{};
-    pits[5]  = 10;
-    pits[STORE_0] = 0;
-    pits[STORE_1] = 0;
-    // resto de hoyos vacíos para simplificar
+    Board::State state = empty_state();
+    state[0] = 1;   // evita que el tablero quede terminal
+    state[5] = 8;   // cruza la kalaha rival y termina en el hoyo 0
 
-    Board b(pits, Player::P0);
-    Board b2 = b.applyMove(5);
+    Board board(state);
+    Board next = board.apply_move(5, Board::Player::Player1);
 
-    // La kalaha de P1 (índice 13) NO debe haber recibido semillas
-    CHECK(b2.pit(STORE_1) == 0, "kalaha P1 no recibe semillas al cruzar");
-
-    // Tras la captura: K0 recibe 1 (siembra a K0) + 1 (de hoyo 2) + 1 (de hoyo 10) = 3
-    CHECK(b2.pit(STORE_0) == 3, "kalaha P0 recibe 3 semillas (1 siembra + 2 captura)");
+    CHECK(next.state()[13] == 0, "la kalaha de P2 no recibe semillas");
+    CHECK(next.state()[6] == 1, "la kalaha de P1 recibe 1 semilla");
+    CHECK(next.state()[0] == 2, "hoyo 0 queda con 2 semillas");
+    CHECK(total_seeds(next) == 9, "se conservan las semillas del estado de prueba");
+    CHECK(!next.is_terminal(), "el estado resultante no es terminal");
 }
 
-// ─── Test 5: detección de terminal ───────────────────────────────────────────
 void test_terminal_detection() {
-    Board b;
-    CHECK(!b.isTerminal(), "posición inicial no es terminal");
+    Board board;
+    CHECK(!board.is_terminal(), "la posición inicial no es terminal");
 
-    // Construimos un tablero donde P0 no tiene semillas
-    Board::Pits pits{};
-    // P0: todos a 0
-    pits[STORE_0] = 10;
-    // P1: algunos hoyos con semillas
-    pits[7] = 2; pits[8] = 3;
-    pits[STORE_1] = 5;
+    Board::State state = empty_state();
+    state[7] = 2;
+    state[8] = 3;
+    state[Board::kPlayer2Store] = 5;
 
-    Board term(pits, Player::P1);
-    CHECK(term.isTerminal(), "tablero con P0 vacío es terminal");
+    Board terminal(state);
+    CHECK(terminal.pit_count(Board::Player::Player1) == 0,
+          "P1 no tiene semillas en sus hoyos");
+    CHECK(terminal.pit_count(Board::Player::Player2) == 5,
+          "P2 conserva semillas en sus hoyos");
+    CHECK(terminal.is_terminal(), "posición con un lado vacío es terminal");
 }
 
-// ─── Test 6: score en posición terminal ──────────────────────────────────────
-void test_score() {
-    Board::Pits pits{};
-    pits[STORE_0] = 25;
-    pits[STORE_1] = 23;
-    // ambos lados vacíos → terminal
-    Board b(pits, Player::P0);
-    CHECK(b.isTerminal(), "posición con lados vacíos es terminal");
-    CHECK(b.score() == 2, "score == 25 - 23 == 2");
+void test_terminal_store_difference() {
+    Board::State state = empty_state();
+    state[Board::kPlayer1Store] = 25;
+    state[Board::kPlayer2Store] = 23;
+
+    Board terminal(state);
+    CHECK(terminal.is_terminal(), "posición con ambos lados vacíos es terminal");
+    CHECK(terminal.store(Board::Player::Player1) -
+              terminal.store(Board::Player::Player2) == 2,
+          "diferencia de kalahas == 2");
+    CHECK(terminal.pit_count(Board::Player::Player1) == 0,
+          "P1 no tiene semillas en hoyos terminales");
+    CHECK(terminal.pit_count(Board::Player::Player2) == 0,
+          "P2 no tiene semillas en hoyos terminales");
 }
 
-// ─── Test 7: constructor desde array personalizado ────────────────────────────
 void test_custom_constructor() {
-    // Posición de suite.txt: posición inicial codificada como array
-    Board::Pits pits = {4,4,4,4,4,4, 0, 4,4,4,4,4,4, 0};
-    Board b(pits, Player::P0);
-    CHECK(b.store(Player::P0) == 0, "constructor personalizado: kalaha P0 == 0");
-    CHECK(b.pit(3) == 4,            "constructor personalizado: hoyo 3 == 4");
-    CHECK(!b.isTerminal(),          "constructor personalizado: no terminal");
+    Board::State state = {4, 4, 4, 4, 4, 4, 0, 4, 4, 4, 4, 4, 4, 0};
+    Board board(state);
+
+    CHECK(board.store(Board::Player::Player1) == 0,
+          "constructor personalizado: kalaha P1 == 0");
+    CHECK(board.store(Board::Player::Player2) == 0,
+          "constructor personalizado: kalaha P2 == 0");
+    CHECK(board.state()[3] == 4, "constructor personalizado: hoyo 3 == 4");
+    CHECK(board.pit_count(Board::Player::Player1) == 24,
+          "constructor personalizado: P1 tiene 24 semillas");
+    CHECK(board.pit_count(Board::Player::Player2) == 24,
+          "constructor personalizado: P2 tiene 24 semillas");
+    CHECK(!board.is_terminal(), "constructor personalizado: no terminal");
 }
 
-// ─── Test 8: turno extra cuando cae en kalaha propia ───────────────────────
 void test_extra_turn() {
-    // Construimos una posición donde P0 puede sembrar y la última semilla
-    // caerá exactamente en su kalaha (índice 6).
-    // Hoyo 2 con 4 semillas: 2→3→4→5→6(kalaha)
-    // Agregamos semillas en P1 para que la posición NO sea terminal después de sembrar.
-    Board::Pits pits{};
-    pits[2]  = 4;
-    pits[7]  = 1;  // una semilla en P1 para que no sea terminal
-    pits[STORE_0] = 0;
-    pits[STORE_1] = 0;
-    // resto vacío
+    Board::State state = empty_state();
+    state[0] = 1;   // evita terminal al final
+    state[2] = 4;   // 2 -> 3 -> 4 -> 5 -> 6 (kalaha propia)
+    state[7] = 1;   // evita que el tablero sea terminal por el lado rival
 
-    Board b(pits, Player::P0);
-    Board b2 = b.applyMove(2);
+    Board board(state);
+    bool extra_turn = false;
+    Board next = board.apply_move(2, Board::Player::Player1, &extra_turn);
 
-    // La kalaha P0 debe tener 1 semilla (la que cayó)
-    CHECK(b2.store(Player::P0) == 1, "kalaha P0 recibe 1 semilla tras turno extra");
-
-    // El turno NO debe cambiar (turno extra)
-    CHECK(b2.currentPlayer() == Player::P0, "turno extra: P0 sigue jugando");
+    CHECK(extra_turn, "la última semilla en la propia kalaha concede turno extra");
+    CHECK(next.store(Board::Player::Player1) == 1,
+          "kalaha P1 recibe 1 semilla");
+    CHECK(next.state()[6] == 1, "la kalaha P1 queda con 1");
+    CHECK(next.pit_count(Board::Player::Player1) == 4,
+          "P1 conserva cuatro semillas en hoyos");
+    CHECK(next.pit_count(Board::Player::Player2) == 1,
+          "P2 conserva una semilla en un hoyo");
+    CHECK(!next.is_terminal(), "el estado resultante no es terminal");
 }
 
-// ─── Test 9: captura cuando cae en hoyo propio vacío con opuesto lleno ──────
 void test_capture() {
-    // Construimos una posición donde P0 siembra y la última semilla cae
-    // en un hoyo propio vacío con semillas en el hoyo opuesto.
-    // P0: hoyo 1 con 1 semilla
-    // P1: hoyo 11 (opuesto a hoyo 1) con 3 semillas
-    // Sembramos desde hoyo 1: 1→2(vacío, cae aquí) → pero espera, 1 semilla va a índice 2.
-    // Mejor: hoyo 0 con 1 semilla, cae en hoyo 1 que estaba vacío, hoyo opuesto 11 tiene semillas.
-    // Espera, hoyo 0 opuesto a 12, hoyo 1 opuesto a 11. Vamos a usar:
-    // hoyo 1 con 1 semilla → cae en hoyo 2 (vacío) → hoyo opuesto a 2 es 10
-    Board::Pits pits{};
-    pits[1] = 1;   // P0 siembra desde aquí
-    pits[2] = 0;   // vacío (destino de la semilla)
-    pits[10] = 3;  // hoyo opuesto tiene 3 semillas
-    pits[STORE_0] = 0;
-    pits[STORE_1] = 0;
-    // resto vacío
+    Board::State state = empty_state();
+    state[0] = 1;   // evita terminal después del movimiento
+    state[1] = 1;   // se mueve desde aquí
+    state[7] = 1;   // evita que el lado rival quede vacío
+    state[10] = 3;  // opuesto a 2
 
-    Board b(pits, Player::P0);
-    Board b2 = b.applyMove(1);
+    Board board(state);
+    bool extra_turn = false;
+    Board next = board.apply_move(1, Board::Player::Player1, &extra_turn);
 
-    // Tras la captura:
-    // - hoyo 2 debe estar vacío
-    CHECK(b2.pit(2) == 0, "hoyo 2 queda vacío tras captura");
-
-    // - hoyo 10 (opuesto) debe estar vacío
-    CHECK(b2.pit(10) == 0, "hoyo opuesto 10 queda vacío tras captura");
-
-    // - kalaha P0 debe tener 1 + 3 = 4 (la semilla que cayó + 3 capturadas)
-    CHECK(b2.store(Player::P0) == 4, "kalaha P0 tiene 1 + 3 = 4 semillas capturadas");
-
-    // El turno debe cambiar (no hay turno extra en captura sin caer en kalaha)
-    CHECK(b2.currentPlayer() == Player::P1, "turno cambia tras captura");
+    CHECK(!extra_turn, "la captura no concede turno extra");
+    CHECK(next.state()[2] == 0, "hoyo 2 queda vacío tras capturar");
+    CHECK(next.state()[10] == 0, "hoyo opuesto 10 queda vacío tras capturar");
+    CHECK(next.store(Board::Player::Player1) == 4,
+          "kalaha P1 recibe 1 + 3 semillas");
+    CHECK(next.pit_count(Board::Player::Player1) == 1,
+          "P1 conserva una semilla en otro hoyo");
+    CHECK(next.pit_count(Board::Player::Player2) == 1,
+          "P2 conserva una semilla en otro hoyo");
+    CHECK(!next.is_terminal(), "el estado resultante no es terminal");
 }
 
-// ─── Test 10: sin captura si el hoyo opuesto está vacío ─────────────────────
 void test_no_capture_if_opposite_empty() {
-    // Posición donde la semilla cae en hoyo propio vacío, pero el opuesto está vacío
-    // Agregamos semillas en P1 para que la posición NO sea terminal
-    Board::Pits pits{};
-    pits[1] = 1;   // P0 siembra desde aquí
-    pits[2] = 0;   // vacío (destino)
-    pits[10] = 0;  // hoyo opuesto también vacío (sin semillas para capturar)
-    pits[7] = 1;   // una semilla en P1 para que no sea terminal
-    pits[STORE_0] = 0;
-    pits[STORE_1] = 0;
+    Board::State state = empty_state();
+    state[0] = 1;   // evita terminal después del movimiento
+    state[1] = 1;   // se mueve desde aquí
+    state[10] = 0;  // opuesto vacío
+    state[7] = 1;   // evita terminal por el lado rival
 
-    Board b(pits, Player::P0);
-    Board b2 = b.applyMove(1);
+    Board board(state);
+    Board next = board.apply_move(1, Board::Player::Player1);
 
-    // No debe haber captura
-    CHECK(b2.pit(2) == 1, "hoyo 2 mantiene 1 semilla (sin captura)");
-    CHECK(b2.pit(10) == 0, "hoyo 10 sigue vacío");
-    CHECK(b2.store(Player::P0) == 0, "kalaha P0 sin cambios");
+    CHECK(next.state()[2] == 1, "hoyo 2 conserva 1 semilla (sin captura)");
+    CHECK(next.state()[10] == 0, "hoyo 10 sigue vacío");
+    CHECK(next.store(Board::Player::Player1) == 0, "kalaha P1 sin cambios");
+    CHECK(next.pit_count(Board::Player::Player1) == 2,
+          "P1 conserva dos semillas en sus hoyos");
+    CHECK(next.pit_count(Board::Player::Player2) == 1,
+          "P2 conserva una semilla en un hoyo");
+    CHECK(!next.is_terminal(), "el estado resultante no es terminal");
 }
-
-// ─────────────────────────────────────────────────────────────────────────────
 
 int main() {
     std::cout << "=== Suite de pruebas Board Kalah(6,4) ===\n\n";
@@ -245,17 +242,17 @@ int main() {
     test_apply_move_pit0();
     test_skip_opponent_store();
     test_terminal_detection();
-    test_score();
+    test_terminal_store_difference();
     test_custom_constructor();
     test_extra_turn();
     test_capture();
     test_no_capture_if_opposite_empty();
 
-    std::cout << "\n--- Resultado: "
-              << (tests_run - tests_failed) << "/" << tests_run
-              << " pruebas pasaron";
-    if (tests_failed > 0)
+    std::cout << "\n--- Resultado: " << (tests_run - tests_failed)
+              << "/" << tests_run << " pruebas pasaron";
+    if (tests_failed > 0) {
         std::cout << "  (" << tests_failed << " FALLARON)";
+    }
     std::cout << " ---\n";
 
     return tests_failed > 0 ? 1 : 0;
