@@ -1,40 +1,38 @@
-# TODO: docker-compose para levantar la aplicación completa con un solo
-# comando. El grupo debe completarlo con la configuración real:
-#   - Imágenes (build path o tag del registro).
-#   - Puertos expuestos.
-#   - Variables de entorno (OMP_NUM_THREADS, URL interna del motor).
-#   - Healthchecks.
-#   - Red interna (Docker Compose la crea por defecto).
+# deploy/local/docker-compose.yml
 #
-# Una persona externa al grupo debe poder reproducir el despliegue con:
+# Levanta la aplicación completa con un solo comando:
+#
 #   docker compose -f deploy/local/docker-compose.yml up --build
+#
+# Arquitectura (post-unificación del motor):
+#   - backend  : imagen Python con el motor C++ compilado en su interior.
+#                El backend invoca mancala_engine como subproceso local;
+#                no existe un servicio "motor" separado.
+#   - frontend : servidor Nginx que sirve la SPA y la conecta al backend.
+#
+# El contexto de build del backend apunta a la raíz del repositorio (../..)
+# para que su Dockerfile multi-etapa acceda tanto a motor/ como a backend/.
 
 services:
-  motor:
-    build:
-      context: ../../motor
-    environment:
-      OMP_NUM_THREADS: "4"
-    expose:
-      - "9000"
-    # Cuando el motor implemente /healthz, puede añadirse este healthcheck:
-    # healthcheck:
-    #   test: ["CMD", "curl", "-fsS", "http://localhost:9000/healthz"]
-    #   interval: 10s
 
   backend:
     build:
-      context: ../../backend
+      context: ../..                  # raíz del repositorio
+      dockerfile: backend/Dockerfile  # multi-stage: compila motor + Python
     ports:
       - "8000:8000"
     environment:
-      MOTOR_URL: "http://motor:9000"
-      CORS_ORIGINS: "http://localhost:8080"
-    depends_on:
-      - motor
-    # healthcheck:
-    #   test: ["CMD", "curl", "-fsS", "http://localhost:8000/healthz"]
-    #   interval: 10s
+      MOTOR_BIN:     "/usr/local/bin/mancala_engine"
+      DEFAULT_DEPTH: "8"
+      MOTOR_TIMEOUT: "30"
+      CORS_ORIGINS:  "http://localhost:8080"
+    healthcheck:
+      test: ["CMD", "python", "-c",
+             "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz')"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
 
   frontend:
     build:
@@ -42,4 +40,5 @@ services:
     ports:
       - "8080:80"
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
