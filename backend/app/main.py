@@ -5,8 +5,8 @@ Estrategia de integración con el motor (ejecución directa del binario):
     - El backend invoca `mancala_engine` como subproceso local.
     - El motor recibe el estado por argumentos CLI y devuelve JSON por stdout.
     - El backend valida y retransmite ese JSON al cliente.
-    - No existe un servicio HTTP separado para el motor; hay un único motor oficial
-      compilado en src/engine.cpp (search.cpp permanece solo como referencia académica).
+    - No existe un servicio HTTP separado para el motor; el binario oficial se
+      construye a partir de `src/board.cpp`, `src/engine.cpp` y `src/main.cpp`.
 
 Endpoints:
   POST /move     → invoca el binario del motor y retorna la jugada con métricas

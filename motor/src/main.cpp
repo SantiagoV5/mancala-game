@@ -1,8 +1,8 @@
 // src/main.cpp
 //
-// Punto de entrada del motor Kalah(6,4).
-// Usa board.h + engine.h (implementación oficial; search.cpp/search.hpp son
-// historia académica y permanecen sin modificar en src/).
+// Punto de entrada del motor oficial Kalah(6,4).
+// La implementación se construye a partir de board.h/board.cpp y
+// engine.h/engine.cpp.
 //
 // ─────────────────────────────────────────────────────────────────────────────
 // Modos de ejecución
