@@ -1,23 +1,255 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="es">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Mancala — TODO</title>
-  </head>
-  <body>
-    <h1>Mancala / Kalah(6,4)</h1>
-    <p>
-      Cliente web del proyecto final. Reemplazar este HTML por la interfaz
-      real del grupo: tablero, controles para escoger profundidad y número
-      de hilos, visualización de la jugada devuelta por
-      <code>POST /move</code>.
-    </p>
-    <p>
-      Recuerden que el navegador aplica <em>Same-Origin Policy</em>: el
-      <code>backend</code> debe declarar CORS para este origen tanto en
-      local (<code>http://localhost:8080</code>) como en la nube
-      (<code>https://&lt;dominio&gt;</code>).
-    </p>
-  </body>
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mancala Kalah — Motor IA</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;700;900&family=Lora:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+
+  <!-- Fondo decorativo -->
+  <div class="bg-grain"></div>
+  <div class="bg-circles">
+    <div class="bg-circle c1"></div>
+    <div class="bg-circle c2"></div>
+    <div class="bg-circle c3"></div>
+  </div>
+
+  <div class="app-wrapper">
+
+    <!-- HEADER -->
+    <header class="game-header">
+      <h1 class="game-title">Mancala <span>Kalah</span></h1>
+      <p class="game-subtitle">6 hoyos · 4 semillas · Motor IA Alpha-Beta</p>
+    </header>
+
+    <!-- PANEL DE CONTROL -->
+    <section class="control-panel">
+      <div class="control-group">
+        <label class="control-label">Jugar como</label>
+        <div class="side-selector">
+          <button id="btn-south" class="side-btn active" data-side="south">☀ Sur</button>
+          <button id="btn-north" class="side-btn" data-side="north">☽ Norte</button>
+        </div>
+      </div>
+
+      <div class="control-group">
+        <label class="control-label" for="depth-input">Profundidad</label>
+        <input type="number" id="depth-input" class="num-input" value="8" min="1" max="20" />
+      </div>
+
+      <div class="control-group">
+        <label class="control-label" for="threads-input">Hilos</label>
+        <input type="number" id="threads-input" class="num-input" value="2" min="1" max="16" />
+      </div>
+
+      <button id="btn-new-game" class="btn-primary">Nueva Partida</button>
+    </section>
+
+    <!-- INDICADOR DE TURNO -->
+    <div id="turn-indicator" class="turn-indicator">
+      <span id="turn-text">Iniciando…</span>
+      <span id="turn-spinner" class="spinner hidden"></span>
+    </div>
+
+    <!-- TABLERO -->
+    <main class="board-container">
+
+      <!-- Etiqueta Norte -->
+      <div class="player-label north-label" id="north-label">
+        <span class="player-name">Norte</span>
+        <span class="player-tag" id="north-tag"></span>
+      </div>
+
+      <!-- Fila del tablero -->
+      <div class="board">
+
+        <!-- Kalaha Norte (izquierda) -->
+        <div class="kalaha north-kalaha" id="kalaha-north">
+          <div class="kalaha-inner">
+            <div class="seed-count" id="kn-count">0</div>
+            <div class="seeds-display" id="kn-seeds"></div>
+          </div>
+          <div class="kalaha-label">Almacén Norte</div>
+        </div>
+
+        <!-- Hoyos del tablero (Norte arriba, Sur abajo) -->
+        <div class="pits-grid">
+          <!-- Fila Norte: índices 12,11,10,9,8,7 de izq a der -->
+          <div class="pits-row north-pits">
+            <div class="pit north-pit" id="pit-12" data-index="12">
+              <div class="pit-inner">
+                <div class="seed-count">0</div>
+                <div class="seeds-display"></div>
+              </div>
+              <div class="pit-number">N6</div>
+            </div>
+            <div class="pit north-pit" id="pit-11" data-index="11">
+              <div class="pit-inner">
+                <div class="seed-count">0</div>
+                <div class="seeds-display"></div>
+              </div>
+              <div class="pit-number">N5</div>
+            </div>
+            <div class="pit north-pit" id="pit-10" data-index="10">
+              <div class="pit-inner">
+                <div class="seed-count">0</div>
+                <div class="seeds-display"></div>
+              </div>
+              <div class="pit-number">N4</div>
+            </div>
+            <div class="pit north-pit" id="pit-9" data-index="9">
+              <div class="pit-inner">
+                <div class="seed-count">0</div>
+                <div class="seeds-display"></div>
+              </div>
+              <div class="pit-number">N3</div>
+            </div>
+            <div class="pit north-pit" id="pit-8" data-index="8">
+              <div class="pit-inner">
+                <div class="seed-count">0</div>
+                <div class="seeds-display"></div>
+              </div>
+              <div class="pit-number">N2</div>
+            </div>
+            <div class="pit north-pit" id="pit-7" data-index="7">
+              <div class="pit-inner">
+                <div class="seed-count">0</div>
+                <div class="seeds-display"></div>
+              </div>
+              <div class="pit-number">N1</div>
+            </div>
+          </div>
+
+          <!-- Separador central -->
+          <div class="board-divider">
+            <div class="divider-line"></div>
+            <div class="divider-text">⬡</div>
+            <div class="divider-line"></div>
+          </div>
+
+          <!-- Fila Sur: índices 0,1,2,3,4,5 de izq a der -->
+          <div class="pits-row south-pits">
+            <div class="pit south-pit" id="pit-0" data-index="0">
+              <div class="pit-inner">
+                <div class="seed-count">0</div>
+                <div class="seeds-display"></div>
+              </div>
+              <div class="pit-number">S1</div>
+            </div>
+            <div class="pit south-pit" id="pit-1" data-index="1">
+              <div class="pit-inner">
+                <div class="seed-count">0</div>
+                <div class="seeds-display"></div>
+              </div>
+              <div class="pit-number">S2</div>
+            </div>
+            <div class="pit south-pit" id="pit-2" data-index="2">
+              <div class="pit-inner">
+                <div class="seed-count">0</div>
+                <div class="seeds-display"></div>
+              </div>
+              <div class="pit-number">S3</div>
+            </div>
+            <div class="pit south-pit" id="pit-3" data-index="3">
+              <div class="pit-inner">
+                <div class="seed-count">0</div>
+                <div class="seeds-display"></div>
+              </div>
+              <div class="pit-number">S4</div>
+            </div>
+            <div class="pit south-pit" id="pit-4" data-index="4">
+              <div class="pit-inner">
+                <div class="seed-count">0</div>
+                <div class="seeds-display"></div>
+              </div>
+              <div class="pit-number">S5</div>
+            </div>
+            <div class="pit south-pit" id="pit-5" data-index="5">
+              <div class="pit-inner">
+                <div class="seed-count">0</div>
+                <div class="seeds-display"></div>
+              </div>
+              <div class="pit-number">S6</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Kalaha Sur (derecha) -->
+        <div class="kalaha south-kalaha" id="kalaha-south">
+          <div class="kalaha-inner">
+            <div class="seed-count" id="ks-count">0</div>
+            <div class="seeds-display" id="ks-seeds"></div>
+          </div>
+          <div class="kalaha-label">Almacén Sur</div>
+        </div>
+
+      </div><!-- /board -->
+
+      <!-- Etiqueta Sur -->
+      <div class="player-label south-label" id="south-label">
+        <span class="player-name">Sur</span>
+        <span class="player-tag" id="south-tag"></span>
+      </div>
+
+    </main><!-- /board-container -->
+
+    <!-- PANEL DE ESTADÍSTICAS -->
+    <section class="stats-panel" id="stats-panel">
+      <h3 class="stats-title">Estadísticas del motor</h3>
+      <div class="stats-grid">
+        <div class="stat-card">
+          <div class="stat-value" id="stat-move">—</div>
+          <div class="stat-label">Última jugada</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-value" id="stat-eval">—</div>
+          <div class="stat-label">Evaluación</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-value" id="stat-time">—</div>
+          <div class="stat-label">Tiempo (ms)</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-value" id="stat-nodes">—</div>
+          <div class="stat-label">Nodos</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-value" id="stat-prunes">—</div>
+          <div class="stat-label">Podas</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-value" id="stat-threads">—</div>
+          <div class="stat-label">Hilos</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- OVERLAY DE FIN DE JUEGO -->
+    <div id="game-over-overlay" class="game-over-overlay hidden">
+      <div class="game-over-card">
+        <div class="game-over-icon" id="go-icon">🏆</div>
+        <h2 class="game-over-title" id="go-title">¡Partida terminada!</h2>
+        <p class="game-over-detail" id="go-detail"></p>
+        <button id="go-new-game" class="btn-primary">Jugar de nuevo</button>
+      </div>
+    </div>
+
+    <!-- OVERLAY DE ERROR -->
+    <div id="error-overlay" class="error-overlay hidden">
+      <div class="error-card">
+        <div class="error-icon">⚡</div>
+        <h3 class="error-title">Motor no disponible</h3>
+        <p class="error-detail" id="error-detail">No se pudo conectar con el backend.</p>
+        <button id="btn-retry" class="btn-primary">Reintentar</button>
+      </div>
+    </div>
+
+  </div><!-- /app-wrapper -->
+
+  <script src="app.js"></script>
+</body>
 </html>
