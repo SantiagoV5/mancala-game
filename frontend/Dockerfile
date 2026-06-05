@@ -14,13 +14,25 @@
 # RUN npm run build
 
 # ------- Etapa 2: nginx -------
-FROM nginx:1.27-alpine
+# FROM nginx:1.27-alpine
 
-# TODO: copiar los artefactos estáticos al directorio servido por nginx
-# COPY --from=build /app/dist /usr/share/nginx/html
-# COPY index.html /usr/share/nginx/html/index.html
+# # TODO: copiar los artefactos estáticos al directorio servido por nginx
+# # COPY --from=build /app/dist /usr/share/nginx/html
+# # COPY index.html /usr/share/nginx/html/index.html
 
-# TODO: incluir nginx.conf propio si necesitan rewrites o CORS.
-# COPY nginx.conf /etc/nginx/conf.d/default.conf
+# # TODO: incluir nginx.conf propio si necesitan rewrites o CORS.
+# # COPY nginx.conf /etc/nginx/conf.d/default.conf
 
+# EXPOSE 80
+
+FROM nginx:alpine
+ 
+# Copiar los archivos del frontend al directorio de nginx
+COPY index.html  /usr/share/nginx/html/
+COPY styles.css  /usr/share/nginx/html/
+COPY app.js      /usr/share/nginx/html/
+ 
+# Exponer el puerto 80
 EXPOSE 80
+ 
+CMD ["nginx", "-g", "daemon off;"]
