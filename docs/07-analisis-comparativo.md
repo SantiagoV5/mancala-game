@@ -4,63 +4,51 @@
 
 ### Entorno local
 
-<!--
-Una sola instancia del backend ejecutándose en una máquina física o VM.
-Documenten: CPU (modelo, núcleos físicos, frecuencia), RAM, sistema
-operativo, versión del kernel, versión de Docker. Variarán
-`OMP_NUM_THREADS` ∈ {1, 2, 4, 8} a profundidad fija.
--->
+La comparación local se hace con una sola instancia del backend ejecutándose en la misma máquina donde se lanza la carga. La profundidad de búsqueda debe fijarse para que el experimento sea comparable entre entornos y sólo variar `OMP_NUM_THREADS ∈ {1, 2, 4, 8}`.
+
+Para que el resultado sea reproducible, el informe debe registrar CPU, RAM, sistema operativo, versión del kernel y versión de Docker del equipo local utilizado en la corrida final.
 
 ### Entorno en la nube
 
-<!--
-Mismo backend en Kubernetes con dos configuraciones de réplicas, r ∈ {1, 3}.
-Fijar `OMP_NUM_THREADS` en un valor moderado (por ejemplo 2). Documenten
-el tipo de instancia del nodo, región, CPU asignada por pod
-(`requests`/`limits`).
--->
+La versión en nube replica el mismo backend dentro de Kubernetes, con dos configuraciones de réplicas: `r = 1` y `r = 3`. En el repositorio actual el manifiesto disponible es `deploy/cloud/backend.yaml`, que ya declara 3 réplicas, `requests`/`limits` y un `Service` de tipo `LoadBalancer`.
+
+En este entorno conviene fijar `OMP_NUM_THREADS=2` para no mezclar demasiado el efecto de paralelizar dentro del pod con el de escalar horizontalmente por réplicas. También hay que documentar la región, el tipo de nodo y la asignación de CPU y memoria por pod.
 
 ### Carga sintética
 
-<!--
-Herramienta usada (`wrk`, `k6`, `ab`, JMeter), número de clientes
-concurrentes, duración del experimento, contenido del cuerpo de cada
-petición (mismo tablero y misma profundidad en ambos entornos).
--->
+La herramienta recomendada es `wrk`, porque permite sostener peticiones concurrentes sobre un endpoint POST y reportar percentiles de latencia con facilidad. El cuerpo de cada petición debe ser exactamente el mismo tablero y la misma profundidad en ambos entornos.
 
 ```bash
-# Ejemplo con wrk
 wrk -t4 -c16 -d60s -s post-move.lua http://<host>:8000/move
 ```
+
+El repositorio no conserva todavía una corrida de carga versionada, así que este capítulo deja la metodología lista y marca los campos numéricos como pendientes de medición real.
 
 ## Métricas a reportar
 
 ### Latencia (p50, p95)
 
-| Entorno          | Configuración       | p50 [ms] | p95 [ms] |
-| ---------------- | ------------------- | -------- | -------- |
-| Local            | `OMP_NUM_THREADS=1` |          |          |
-| Local            | `OMP_NUM_THREADS=2` |          |          |
-| Local            | `OMP_NUM_THREADS=4` |          |          |
-| Local            | `OMP_NUM_THREADS=8` |          |          |
-| Nube             | `r=1`, `OMP=2`      |          |          |
-| Nube             | `r=3`, `OMP=2`      |          |          |
+| Entorno | Configuración | p50 [ms] | p95 [ms] |
+| --- | --- | --- | --- |
+| Local | `OMP_NUM_THREADS=1` | N/D | N/D |
+| Local | `OMP_NUM_THREADS=2` | N/D | N/D |
+| Local | `OMP_NUM_THREADS=4` | N/D | N/D |
+| Local | `OMP_NUM_THREADS=8` | N/D | N/D |
+| Nube | `r=1`, `OMP=2` | N/D | N/D |
+| Nube | `r=3`, `OMP=2` | N/D | N/D |
 
 ### Throughput sostenido
 
-| Entorno          | Configuración       | Req/s |
-| ---------------- | ------------------- | ----- |
-| Local            | `OMP_NUM_THREADS=1` |       |
-| Local            | `OMP_NUM_THREADS=4` |       |
-| Local            | `OMP_NUM_THREADS=8` |       |
-| Nube             | `r=1`               |       |
-| Nube             | `r=3`               |       |
+| Entorno | Configuración | Req/s |
+| --- | --- | --- |
+| Local | `OMP_NUM_THREADS=1` | N/D |
+| Local | `OMP_NUM_THREADS=4` | N/D |
+| Local | `OMP_NUM_THREADS=8` | N/D |
+| Nube | `r=1` | N/D |
+| Nube | `r=3` | N/D |
 
 ## Cierre cualitativo
 
-<!--
-Observación de una o dos frases sobre cuándo conviene escalar verticalmente
-(más hilos por pod) y cuándo horizontalmente (más réplicas), anclada en los
-números obtenidos arriba. Mencionen el costo de sincronización de α y β y
-el costo de red entre pods.
--->
+La decisión entre escalar verticalmente y escalar horizontalmente depende del balance entre cómputo y sincronización. Cuando `OMP_NUM_THREADS` todavía reduce la latencia de forma clara, conviene empujar más hilos por pod; cuando la ganancia se aplana y empieza a dominar la pérdida de poda cruzada o el costo de red entre pods, entonces tiene más sentido aumentar réplicas.
+
+En este proyecto el punto importante es que el backend no calcula nada aislado: invoca al motor como subproceso y además puede servir bajo Kubernetes. Por eso la comparación local vs. nube debe interpretarse junto con el costo de sincronización de `alpha` y `beta`, no sólo con el número bruto de peticiones por segundo.
