@@ -27,6 +27,10 @@
 
 #include <chrono>
 #include <cstdint>
+
+#ifdef _OPENMP
+#include <omp.h>
+#endif
 #include <cstdlib>
 #include <fstream>
 #include <iomanip>
@@ -34,6 +38,22 @@
 #include <sstream>
 #include <string>
 #include <vector>
+
+// ── Timer de alta resolución ──────────────────────────────────────────────────
+//
+// Usa omp_get_wtime() cuando OpenMP está disponible (resolución ≥ microsegundos,
+// thread-safe por especificación).  Sin OpenMP cae a steady_clock con la misma
+// semántica.  Devuelve microsegundos como long long para que el CSV no pierda
+// precisión al guardar valores < 1 ms.
+
+inline long long now_us() {
+#ifdef _OPENMP
+    return static_cast<long long>(omp_get_wtime() * 1'000'000LL);
+#else
+    return std::chrono::duration_cast<std::chrono::microseconds>(
+               std::chrono::steady_clock::now().time_since_epoch()).count();
+#endif
+}
 
 namespace {
 
@@ -267,8 +287,8 @@ int main(int argc, char** argv) {
             << "minimax_nodes,"
             << "alphabeta_nodes,"
             << "prunes,"
-            << "minimax_ms,"
-            << "alphabeta_ms\n";
+            << "minimax_us,"
+            << "alphabeta_us\n";
     }
 
     Engine engine;
@@ -283,8 +303,8 @@ int main(int argc, char** argv) {
               << std::setw(16) << "mm_nodes"
               << std::setw(16) << "ab_nodes"
               << std::setw(12) << "prunes"
-              << std::setw(14) << "mm_ms"
-              << std::setw(14) << "ab_ms"
+              << std::setw(14) << "mm_us"
+              << std::setw(14) << "ab_us"
               << std::setw(8)  << "ok"
               << '\n'
               << std::string(W, '-') << '\n';
@@ -296,28 +316,23 @@ int main(int argc, char** argv) {
         const Board::Player player = positions[idx].player;
 
         // ── Minimax ──────────────────────────────────────────────────────
-        const auto mm_t0 = std::chrono::steady_clock::now();
+        const long long mm_t0 = now_us();
 
         const Engine::Result mm_res =
             engine.minimax(board, player, depth);
 
-        const auto mm_t1 = std::chrono::steady_clock::now();
+        const long long mm_t1 = now_us();
 
         // ── Alfa-Beta (paralelo si threads > 1) ──────────────────────────
-        const auto ab_t0 = std::chrono::steady_clock::now();
+        const long long ab_t0 = now_us();
 
         const Engine::Result ab_res =
             engine.alpha_beta(board, player, depth, threads);
 
-        const auto ab_t1 = std::chrono::steady_clock::now();
+        const long long ab_t1 = now_us();
 
-        const auto mm_ms =
-            std::chrono::duration_cast<
-                std::chrono::milliseconds>(mm_t1 - mm_t0).count();
-
-        const auto ab_ms =
-            std::chrono::duration_cast<
-                std::chrono::milliseconds>(ab_t1 - ab_t0).count();
+        const long long mm_us = mm_t1 - mm_t0;
+        const long long ab_us = ab_t1 - ab_t0;
 
         const bool ok = (mm_res.best_move == ab_res.best_move);
         if (!ok) {
@@ -337,8 +352,8 @@ int main(int argc, char** argv) {
                   << std::setw(16) << mm_res.nodes_visited
                   << std::setw(16) << ab_res.nodes_visited
                   << std::setw(12) << ab_res.prunes
-                  << std::setw(14) << mm_ms
-                  << std::setw(14) << ab_ms
+                  << std::setw(14) << mm_us
+                  << std::setw(14) << ab_us
                   << std::setw(8)  << (ok ? "ok" : "MISMATCH")
                   << '\n';
 
@@ -352,8 +367,8 @@ int main(int argc, char** argv) {
                 << mm_res.nodes_visited << ","
                 << ab_res.nodes_visited << ","
                 << ab_res.prunes     << ","
-                << mm_ms             << ","
-                << ab_ms             << '\n';
+                << mm_us             << ","
+                << ab_us             << '\n';
         }
     }
 

@@ -66,8 +66,8 @@ def tabla_reduccion_nodos(df):
             "Nodos AB": int(row["alphabeta_nodes"]),
             "Reducción": reduction_pct(row["minimax_nodes"], row["alphabeta_nodes"]),
             "Podas": int(row["prunes"]),
-            "T_MM (ms)": int(row["minimax_ms"]),
-            "T_AB (ms)": int(row["alphabeta_ms"]),
+            "T_MM (µs)": int(row["minimax_us"]),
+            "T_AB (µs)": int(row["alphabeta_us"]),
         })
 
     return pd.DataFrame(rows).sort_values(["depth","Pos."])
@@ -77,29 +77,22 @@ def tabla_reduccion_nodos(df):
 def tabla_speedup(df):
     """
     Tabla de speedup y eficiencia del Alfa-Beta paralelo.
-    Agrupa por depth, toma los tiempos de alphabeta_ms
+    Agrupa por depth, toma los tiempos de alphabeta_us
     y calcula speedup respecto a 1 hilo.
-    Promedia sobre todas las posiciones con tiempo > 0.
+    Promedia sobre todas las posiciones de cada (depth, threads).
     """
-    ab = df[["depth","threads","position","alphabeta_ms","alphabeta_nodes","prunes"]].copy()
-    # Solo posiciones con tiempo medible
-    ab = ab[ab["alphabeta_ms"] > 0]
-    if ab.empty:
-        # Fallback: incluir posiciones con nodes > 1000
-        ab = df[df["alphabeta_nodes"] > 1000][
-            ["depth","threads","position","alphabeta_ms","alphabeta_nodes","prunes"]
-        ].copy()
+    ab = df[["depth","threads","position","alphabeta_us","alphabeta_nodes","prunes"]].copy()
 
     rows = []
     for depth, gd in ab.groupby("depth"):
-        # Tiempo de referencia (1 hilo) — promedio sobre posiciones
-        t1_by_pos = gd[gd["threads"]==1].set_index("position")["alphabeta_ms"]
+        # Tiempo de referencia (1 hilo) — promedio sobre todas las posiciones
+        t1_by_pos = gd[gd["threads"]==1].set_index("position")["alphabeta_us"]
         if t1_by_pos.empty:
             continue
         t1_mean = t1_by_pos.mean()
 
         for threads, gt in gd.groupby("threads"):
-            t_mean = gt["alphabeta_ms"].mean()
+            t_mean = gt["alphabeta_us"].mean()
             speedup = t1_mean / t_mean if t_mean > 0 else np.nan
             efficiency = speedup / threads if not np.isnan(speedup) else np.nan
             nodes_mean = gt["alphabeta_nodes"].mean()
@@ -107,8 +100,8 @@ def tabla_speedup(df):
             rows.append({
                 "depth": int(depth),
                 "hilos": int(threads),
-                "T_1hilo (ms)": round(t1_mean, 1),
-                "T_Nhilos (ms)": round(t_mean, 1),
+                "T_1hilo (µs)": round(t1_mean, 1),
+                "T_Nhilos (µs)": round(t_mean, 1),
                 "Speedup": round(speedup, 2) if not np.isnan(speedup) else "—",
                 "Eficiencia": round(efficiency, 2) if not np.isnan(efficiency) else "—",
                 "Nodos AB (avg)": int(nodes_mean),
