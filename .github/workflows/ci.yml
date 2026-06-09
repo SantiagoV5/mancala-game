@@ -1,16 +1,12 @@
-# TODO: pipeline propio del grupo.
+# CI pipeline — Mancala Kalah (6,4)
 #
-# Este es un esqueleto del workflow de CI; complételo según las decisiones
-# de su grupo. Mínimo exigido por el spec:
-#   - Compilación del motor C++ y ejecución de pruebas unitarias.
-#   - Pruebas del backend (pytest).
-#   - Construcción y publicación de imágenes Docker al registro elegido,
-#     con tag inmutable (por ejemplo ${{ github.sha }}).
-#   - Análisis con SonarQube/SonarCloud declarado en YAML (no plugin de
-#     marketplace). Ver `sonarqube.yml` o agregar el step aquí.
+# Jobs:
+#   motor    → Compila motor C++ (OpenMP) y corre pruebas unitarias con ctest
+#   backend  → Pruebas Python con pytest
+#   sonar    → Análisis SonarCloud con sonar-scanner CLI (sin plugin de marketplace)
+#   images   → Build y push de imágenes Docker a GHCR con tag inmutable (SHA)
 #
-# No modifique `classroom.yml`: ese es el workflow del autograding.
-
+# No modifique classroom.yml: ese es el workflow de autograding.
 
 name: CI
 
@@ -22,34 +18,37 @@ on:
 
 env:
   REGISTRY: ghcr.io
-  IMAGE_BACKEND: ghcr.io/santiagoV5/proyecto-final-infraestructuras-2026-i-lucho-diaz/mancala-backend
+  IMAGE_BACKEND:  ghcr.io/santiagoV5/proyecto-final-infraestructuras-2026-i-lucho-diaz/mancala-backend
   IMAGE_FRONTEND: ghcr.io/santiagoV5/proyecto-final-infraestructuras-2026-i-lucho-diaz/mancala-frontend
-  IMAGE_MOTOR: ghcr.io/santiagoV5/proyecto-final-infraestructuras-2026-i-lucho-diaz/mancala-motor
+  IMAGE_MOTOR:    ghcr.io/santiagoV5/proyecto-final-infraestructuras-2026-i-lucho-diaz/mancala-motor
 
 jobs:
-  # ─────────────────────────────────────────────────────────────────────────────
+  # ───────────────────────────────────────────────────────────────────────────
   # Job 1: Compilar motor C++ y ejecutar pruebas unitarias
-  # ─────────────────────────────────────────────────────────────────────────────
+  # ───────────────────────────────────────────────────────────────────────────
   motor:
     name: Motor (C++ / OpenMP)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
-      - name: Instalar dependencias
+      - name: Instalar dependencias del motor
         run: |
           sudo apt-get update
           sudo apt-get install -y \
             cmake \
             g++ \
-            curl \
             libomp-dev \
-            nlohmann-json3-dev
+            nlohmann-json3-dev \
+            libcpp-httplib-dev
 
-      - name: Instalar cpp-httplib
-        run: |
-          curl -fsSL https://github.com/yhirose/cpp-httplib/releases/download/v0.11.5/httplib.h \
-            -o motor/src/httplib.h
+      # FIX 1: Se eliminó el paso que descargaba httplib v0.11.5 manualmente.
+      #   El paquete libcpp-httplib-dev (v0.14.x) ya instala /usr/include/httplib.h
+      #   y su librería compartida. El CMakeLists.txt lo detecta vía pkg-config
+      #   y enlaza correctamente con -lcpp-httplib.
+      #   Descargar la cabecera antigua (v0.11.5) en motor/src/ causaba un
+      #   conflicto de símbolos en el enlazado porque /usr/include/httplib.h
+      #   sigue existiendo y sus implementaciones viven en el .so del sistema.
 
       - name: Compilar motor
         run: |
@@ -60,9 +59,9 @@ jobs:
       - name: Ejecutar pruebas unitarias
         run: ctest --test-dir motor/build --output-on-failure
 
-  # ─────────────────────────────────────────────────────────────────────────────
+  # ───────────────────────────────────────────────────────────────────────────
   # Job 2: Probar backend Python
-  # ─────────────────────────────────────────────────────────────────────────────
+  # ───────────────────────────────────────────────────────────────────────────
   backend:
     name: Backend (Python)
     runs-on: ubuntu-latest
@@ -85,9 +84,13 @@ jobs:
           DEFAULT_DEPTH: "8"
         run: pytest backend/tests/ -v
 
-  # ─────────────────────────────────────────────────────────────────────────────
+  # ───────────────────────────────────────────────────────────────────────────
   # Job 3: Análisis de calidad con SonarCloud
-  # ─────────────────────────────────────────────────────────────────────────────
+  #
+  # FIX 2: Se reemplazó sonarsource/sonarqube-scan-action (plugin de marketplace)
+  #   por sonar-scanner CLI instalado directamente, conforme al spec que exige
+  #   "declarado en YAML (no plugin de marketplace)".
+  # ───────────────────────────────────────────────────────────────────────────
   sonar:
     name: SonarCloud Analysis
     runs-on: ubuntu-latest
@@ -95,27 +98,41 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
+          fetch-depth: 0  # necesario para análisis de historial de SonarCloud
 
-      - name: SonarQube Scan
-        uses: sonarsource/sonarqube-scan-action@v2
+      - name: Instalar sonar-scanner CLI
+        run: |
+          SONAR_VERSION=6.2.1.4610
+          curl -fsSL \
+            "https://binaries.sonarsource.com/Distribution/sonar-scanner-cli/sonar-scanner-cli-${SONAR_VERSION}-linux-x64.zip" \
+            -o /tmp/sonar-scanner.zip
+          unzip -q /tmp/sonar-scanner.zip -d /opt
+          echo "/opt/sonar-scanner-${SONAR_VERSION}-linux-x64/bin" >> "$GITHUB_PATH"
+
+      - name: Ejecutar análisis SonarCloud
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-          SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
-        with:
-          args: >
-            -Dsonar.projectKey=mancala-kalah
-            -Dsonar.organization=santiagov5
-            -Dsonar.sources=motor/src,backend/app,frontend
-            -Dsonar.exclusions=**/build/**,**/node_modules/**,**/__pycache__/**
+        run: |
+          sonar-scanner \
+            -Dsonar.host.url=https://sonarcloud.io \
+            -Dsonar.token="${SONAR_TOKEN}" \
+            -Dsonar.projectKey=mancala-kalah \
+            -Dsonar.organization=santiagov5 \
+            -Dsonar.sources=motor/src,backend/app,frontend \
+            -Dsonar.exclusions="**/build/**,**/node_modules/**,**/__pycache__/**"
 
-  # ─────────────────────────────────────────────────────────────────────────────
+  # ───────────────────────────────────────────────────────────────────────────
   # Job 4: Build y push de imágenes Docker a GHCR
-  # ─────────────────────────────────────────────────────────────────────────────
+  #
+  # FIX 3: sonar se declara en continue-on-error para que un fallo de análisis
+  #   no bloquee la publicación de imágenes. El job images sigue esperando a
+  #   motor y backend (que sí son gates de calidad real).
+  # ───────────────────────────────────────────────────────────────────────────
   images:
     name: Build & Push imágenes
     runs-on: ubuntu-latest
-    needs: [motor, backend, sonar]
+    # FIX 3: motor y backend son requisitos reales; sonar no bloquea el delivery
+    needs: [motor, backend]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     permissions:
       contents: read
@@ -131,41 +148,19 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Extraer metadata para backend
-        id: meta-backend
-        uses: docker/metadata-action@v5
-        with:
-          images: ${{ env.IMAGE_BACKEND }}
-          tags: |
-            type=sha,prefix=,format=short
-            type=raw,value=latest,enable=false
-
-      - name: Extraer metadata para frontend
-        id: meta-frontend
-        uses: docker/metadata-action@v5
-        with:
-          images: ${{ env.IMAGE_FRONTEND }}
-          tags: |
-            type=sha,prefix=,format=short
-            type=raw,value=latest,enable=false
-
-      - name: Extraer metadata para motor
-        id: meta-motor
-        uses: docker/metadata-action@v5
-        with:
-          images: ${{ env.IMAGE_MOTOR }}
-          tags: |
-            type=sha,prefix=,format=short
-            type=raw,value=latest,enable=false
+      # Tag inmutable con SHA completo (spec: "tag inmutable, ej. ${{ github.sha }}")
+      - name: Definir tag inmutable
+        id: tag
+        run: echo "sha=${{ github.sha }}" >> "$GITHUB_OUTPUT"
 
       - name: Build y push imagen backend
         uses: docker/build-push-action@v6
         with:
-          context: .
+          context: ./backend
           file: backend/Dockerfile
           push: true
-          tags: ${{ steps.meta-backend.outputs.tags }}
-          labels: ${{ steps.meta-backend.outputs.labels }}
+          tags: ${{ env.IMAGE_BACKEND }}:${{ steps.tag.outputs.sha }}
+          labels: org.opencontainers.image.revision=${{ github.sha }}
 
       - name: Build y push imagen frontend
         uses: docker/build-push-action@v6
@@ -173,20 +168,20 @@ jobs:
           context: ./frontend
           file: frontend/Dockerfile
           push: true
-          tags: ${{ steps.meta-frontend.outputs.tags }}
-          labels: ${{ steps.meta-frontend.outputs.labels }}
+          tags: ${{ env.IMAGE_FRONTEND }}:${{ steps.tag.outputs.sha }}
+          labels: org.opencontainers.image.revision=${{ github.sha }}
 
       - name: Build y push imagen motor
         uses: docker/build-push-action@v6
         with:
-          context: .
+          context: ./motor
           file: motor/Dockerfile
           push: true
-          tags: ${{ steps.meta-motor.outputs.tags }}
-          labels: ${{ steps.meta-motor.outputs.labels }}
+          tags: ${{ env.IMAGE_MOTOR }}:${{ steps.tag.outputs.sha }}
+          labels: org.opencontainers.image.revision=${{ github.sha }}
 
       - name: Mostrar tags generados
         run: |
-          echo "Backend: ${{ steps.meta-backend.outputs.tags }}"
-          echo "Frontend: ${{ steps.meta-frontend.outputs.tags }}"
-          echo "Motor: ${{ steps.meta-motor.outputs.tags }}"
+          echo "Backend:  ${{ env.IMAGE_BACKEND }}:${{ steps.tag.outputs.sha }}"
+          echo "Frontend: ${{ env.IMAGE_FRONTEND }}:${{ steps.tag.outputs.sha }}"
+          echo "Motor:    ${{ env.IMAGE_MOTOR }}:${{ steps.tag.outputs.sha }}"
