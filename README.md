@@ -24,11 +24,11 @@ No completar esta sección reduce un 10 % sobre la nota final del proyecto.
 
 | Nombre completo | Código | Correo institucional         |
 | --------------- | ------ | ---------------------------- |
-|                 |        |                              |
-|                 |        |                              |
-|                 |        |                              |
-|                 |        |                              |
-|                 |        |                              |
+| Nicolas Chaparro Gonzalez | 2380530 | nicolas.chaparro@correounivalle.edu.co |
+| Felipe Ortiz Calán | 2380642 | felipe.calan@correounivalle.edu.co |
+| Gustavo Restrepo Muñoz | 2380618 | gustavo.restrepo@correounivalle.edu.co |
+| Santiago Velasquez Bedoya | 2380378 | santiago.velasquez.bedoya@correounivalle.edu.co |
+| Santiago Hernández Aguado | 2380367 | santiago.aguado@correounivalle.edu.co |
 
 ---
 
