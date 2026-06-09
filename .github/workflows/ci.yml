@@ -21,7 +21,6 @@ on:
 
 env:
   REGISTRY: ghcr.io
-  # Nota: Verifica que 'santiagoV5' sea el usuario/organización correcto para tu repo actual
   IMAGE_BACKEND: ghcr.io/santiagoV5/proyecto-final-infraestructuras-2026-i-lucho-diaz/mancala-backend
   IMAGE_FRONTEND: ghcr.io/santiagoV5/proyecto-final-infraestructuras-2026-i-lucho-diaz/mancala-frontend
 
@@ -61,7 +60,7 @@ jobs:
           python-version: "3.11"
 
       - name: Instalar dependencias
-          run: pip install -r backend/requirements.txt && pip install pytest httpx
+        run: pip install -r backend/requirements.txt && pip install pytest httpx
 
       - name: Ejecutar pruebas del backend
         run: pytest backend/tests/ -v
