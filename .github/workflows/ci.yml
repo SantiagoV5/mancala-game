@@ -24,6 +24,7 @@ env:
   REGISTRY: ghcr.io
   IMAGE_BACKEND: ghcr.io/santiagoV5/proyecto-final-infraestructuras-2026-i-lucho-diaz/mancala-backend
   IMAGE_FRONTEND: ghcr.io/santiagoV5/proyecto-final-infraestructuras-2026-i-lucho-diaz/mancala-frontend
+  IMAGE_MOTOR: ghcr.io/santiagoV5/proyecto-final-infraestructuras-2026-i-lucho-diaz/mancala-motor
 
 jobs:
   # ─────────────────────────────────────────────────────────────────────────────
@@ -41,15 +42,19 @@ jobs:
           sudo apt-get install -y \
             cmake \
             g++ \
+            curl \
             libomp-dev \
-            nlohmann-json3-dev \
-            libcpp-httplib-dev
+            nlohmann-json3-dev
+
+      - name: Instalar cpp-httplib
+        run: |
+          curl -fsSL https://github.com/yhirose/cpp-httplib/releases/download/v0.11.5/httplib.h \
+            -o motor/src/httplib.h
 
       - name: Compilar motor
         run: |
           cmake -S motor -B motor/build \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_CXX_FLAGS="-DCPPHTTPLIB_HEADERONLY"
+            -DCMAKE_BUILD_TYPE=Release
           cmake --build motor/build -j$(nproc)
 
       - name: Ejecutar pruebas unitarias
@@ -144,6 +149,15 @@ jobs:
             type=sha,prefix=,format=short
             type=raw,value=latest,enable=false
 
+      - name: Extraer metadata para motor
+        id: meta-motor
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.IMAGE_MOTOR }}
+          tags: |
+            type=sha,prefix=,format=short
+            type=raw,value=latest,enable=false
+
       - name: Build y push imagen backend
         uses: docker/build-push-action@v6
         with:
@@ -162,9 +176,17 @@ jobs:
           tags: ${{ steps.meta-frontend.outputs.tags }}
           labels: ${{ steps.meta-frontend.outputs.labels }}
 
+      - name: Build y push imagen motor
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: motor/Dockerfile
+          push: true
+          tags: ${{ steps.meta-motor.outputs.tags }}
+          labels: ${{ steps.meta-motor.outputs.labels }}
+
       - name: Mostrar tags generados
         run: |
           echo "Backend: ${{ steps.meta-backend.outputs.tags }}"
           echo "Frontend: ${{ steps.meta-frontend.outputs.tags }}"
-
-
+          echo "Motor: ${{ steps.meta-motor.outputs.tags }}"
