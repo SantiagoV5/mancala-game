@@ -1,23 +1,22 @@
 """
 Backend — wrapper HTTP que expone el motor Mancala/Kalah(6,4) al frontend.
 
-Estrategia de integración con el motor (ejecución directa del binario):
-    - El backend invoca `mancala_engine` como subproceso local.
-    - El motor recibe el estado por argumentos CLI y devuelve JSON por stdout.
-    - El backend valida y retransmite ese JSON al cliente.
-    - No existe un servicio HTTP separado para el motor; el binario oficial se
-      construye a partir de `src/board.cpp`, `src/engine.cpp` y `src/main.cpp`.
+Arquitectura de integración (SEPARACIÓN A NIVEL DE CONTENEDOR):
+    - El motor C++/OpenMP corre en un CONTENEDOR SEPARADO como servidor HTTP.
+    - El backend invoca el motor a través de HTTP (peticiones POST a :9001/move).
+    - El backend valida y retransmite la respuesta JSON al cliente.
+    - La comunicación es POR RED DEL CLÚSTER, no por subprocess.
 
 Endpoints:
-  POST /move     → invoca el binario del motor y retorna la jugada con métricas
+  POST /move     → invoca el motor HTTP y retorna la jugada con métricas
   GET  /healthz  → liveness probe  (siempre 200 si el proceso vive)
-  GET  /readyz   → readiness probe (200 solo si el binario del motor es ejecutable)
+  GET  /readyz   → readiness probe (200 solo si el motor HTTP es accesible)
   GET  /metrics  → métricas agregadas en texto plano (formato Prometheus)
 """
 
+import httpx
 import json
 import os
-import subprocess
 import time
 from typing import List
 
@@ -26,13 +25,11 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, field_validator
 
 # ---------------------------------------------------------------------------
-# Configuración del motor
+# Configuración del motor remoto
 # ---------------------------------------------------------------------------
 
-# Ruta al binario compilado del motor.
-# En producción (Docker) apunta a /usr/local/bin/mancala_engine.
-# En desarrollo local puede sobreescribirse con la variable de entorno.
-MOTOR_BIN: str = os.environ.get("MOTOR_BIN", "/usr/local/bin/mancala_engine")
+# URL del servidor HTTP del motor (en Kubernetes: http://motor-svc:9001)
+MOTOR_URL: str = os.environ.get("MOTOR_URL", "http://localhost:9001")
 
 # Profundidad por defecto si el cliente no la especifica.
 DEFAULT_DEPTH: int = int(os.environ.get("DEFAULT_DEPTH", "8"))
@@ -47,8 +44,8 @@ MOTOR_TIMEOUT: int = int(os.environ.get("MOTOR_TIMEOUT", "30"))
 app = FastAPI(
     title="Mancala Kalah(6,4) — Backend API",
     description=(
-        "Wrapper HTTP que recibe solicitudes de movimiento, las delega al motor "
-        "C++/OpenMP (invocado como subproceso) y devuelve la jugada óptima "
+        "Wrapper HTTP que recibe solicitudes de movimiento, las delega al motor HTTP "
+        "(C++/OpenMP en contenedor separado) y devuelve la jugada óptima "
         "junto con métricas de rendimiento."
     ),
     version="1.0.0",
@@ -57,9 +54,6 @@ app = FastAPI(
 # ---------------------------------------------------------------------------
 # CORS
 # ---------------------------------------------------------------------------
-# Los orígenes se leen de la variable de entorno CORS_ORIGINS (separados por
-# coma) para no tener que recompilar la imagen al cambiar el dominio de la nube.
-# En local se añade siempre http://localhost:8080 (frontend de desarrollo).
 
 _raw_origins: str = os.environ.get("CORS_ORIGINS", "")
 ALLOWED_ORIGINS: List[str] = (
@@ -194,93 +188,119 @@ class _AggregatedMetrics:
 _metrics = _AggregatedMetrics()
 
 # ---------------------------------------------------------------------------
-# Función auxiliar: invocar el motor como subproceso
+# Función auxiliar: invocar el motor remoto por HTTP
 # ---------------------------------------------------------------------------
 
 def _invoke_motor(req: MoveRequest) -> dict:
     """
-    Invoca el binario mancala_engine como subproceso y retorna el JSON parseado.
+    Invoca el servidor HTTP del motor (contenedor separado) y retorna el JSON.
 
-    Invocación:
-        mancala_engine --board B0 B1 ... B13 --side 0|1 --depth N --threads N
+    Endpoint remoto:
+        POST http://motor-svc:9001/move
+        Content-Type: application/json
 
-    Salida esperada (una línea JSON a stdout, stderr vacío en éxito):
-        {"move":3,"evaluation":7.0000,"elapsed_ms":124,
-         "nodes":1845210,"prunes":312088,"threads_used":4}
+    Cuerpo esperado:
+        {
+            "board": [4,4,4,4,4,4,0,4,4,4,4,4,4,0],
+            "side": 0,
+            "depth": 8,
+            "threads": 4
+        }
 
-    Códigos de salida del motor:
-        0 → éxito   (JSON en stdout)
-        1 → error de argumentos / estado inválido  (mensaje en stderr)
+    Respuesta exitosa (200 OK):
+        {
+            "move": 3,
+            "evaluation": 7.0,
+            "elapsed_ms": 124,
+            "stats": {"nodes": 1845210, "prunes": 312088},
+            "threads_used": 4
+        }
+
+    Respuesta de error (400/422/500):
+        {"error": "mensaje descriptivo"}
     """
-    cmd: List[str] = [
-        MOTOR_BIN,
-        "--side",    str(req.side),
-        "--depth",   str(req.depth),
-        "--threads", str(req.threads),
-        "--board",
-    ] + [str(v) for v in req.board]
+    payload = {
+        "board": req.board,
+        "side": req.side,
+        "depth": req.depth,
+        "threads": req.threads,
+    }
 
     try:
-        result = subprocess.run(
-            cmd,
-            capture_output=True,
-            text=True,
-            timeout=MOTOR_TIMEOUT,
-        )
-    except subprocess.TimeoutExpired:
+        with httpx.Client(timeout=MOTOR_TIMEOUT) as client:
+            response = client.post(
+                f"{MOTOR_URL}/move",
+                json=payload,
+                headers={"Content-Type": "application/json"},
+            )
+    except httpx.TimeoutException:
         _metrics.record_failure()
         raise HTTPException(
             status_code=503,
-            detail=f"El motor no respondió en {MOTOR_TIMEOUT} segundos.",
+            detail=f"El motor remoto no respondió en {MOTOR_TIMEOUT} segundos. "
+                   f"URL: {MOTOR_URL}",
         )
-    except FileNotFoundError:
+    except httpx.ConnectError as exc:
         _metrics.record_failure()
         raise HTTPException(
             status_code=503,
-            detail=f"Binario del motor no encontrado en '{MOTOR_BIN}'. "
-                   "Verifica que la imagen fue construida correctamente.",
+            detail=f"No se puede conectar al motor remoto en {MOTOR_URL}: {exc}",
         )
-    except OSError as exc:
+    except Exception as exc:
         _metrics.record_failure()
         raise HTTPException(
             status_code=503,
-            detail=f"Error al invocar el motor: {exc}",
+            detail=f"Error comunicando con el motor: {exc}",
         )
 
-    if result.returncode != 0:
-        _metrics.record_failure()
-        stderr_preview = result.stderr.strip()[:300]
-        raise HTTPException(
-            status_code=502,
-            detail=f"El motor terminó con código {result.returncode}. "
-                   f"Stderr: {stderr_preview}",
-        )
-
-    stdout = result.stdout.strip()
-    if not stdout:
+    if response.status_code not in (200, 400, 422, 500):
         _metrics.record_failure()
         raise HTTPException(
             status_code=502,
-            detail="El motor no produjo salida en stdout.",
+            detail=f"Motor remoto respondió con status {response.status_code}. "
+                   f"Cuerpo: {response.text[:300]}",
+        )
+
+    if response.status_code != 200:
+        _metrics.record_failure()
+        try:
+            error_data = response.json()
+            if "error" in error_data:
+                detail = error_data["error"]
+            else:
+                detail = f"Motor retornó {response.status_code}"
+        except:
+            detail = f"Motor retornó {response.status_code}: {response.text[:200]}"
+
+        raise HTTPException(
+            status_code=response.status_code,
+            detail=detail,
         )
 
     try:
-        data = json.loads(stdout)
+        data = response.json()
     except ValueError as exc:
         _metrics.record_failure()
         raise HTTPException(
             status_code=502,
-            detail=f"Salida del motor no es JSON válido: {exc}. "
-                   f"Recibido: {stdout[:200]}",
+            detail=f"Respuesta del motor no es JSON válido: {exc}. "
+                   f"Recibido: {response.text[:200]}",
         )
 
-    required_keys = {"move", "evaluation", "elapsed_ms", "nodes", "prunes", "threads_used"}
+    required_keys = {"move", "evaluation", "elapsed_ms", "stats", "threads_used"}
     missing = sorted(required_keys - set(data.keys()))
     if missing:
         _metrics.record_failure()
         raise HTTPException(
             status_code=502,
             detail=f"Respuesta incompleta del motor. Faltan campos: {', '.join(missing)}.",
+        )
+
+    if "nodes" not in data.get("stats", {}) or "prunes" not in data.get("stats", {}):
+        _metrics.record_failure()
+        raise HTTPException(
+            status_code=502,
+            detail="Estadísticas incompletas en la respuesta del motor.",
         )
 
     return data
@@ -294,7 +314,7 @@ def _invoke_motor(req: MoveRequest) -> dict:
 def move(req: MoveRequest) -> MoveResponse:
     """
     Recibe el estado actual del tablero y devuelve la jugada óptima calculada
-    por el motor C++/OpenMP junto con métricas de rendimiento.
+    por el motor C++/OpenMP (en contenedor separado) junto con métricas de rendimiento.
 
     - **board**: array de 14 enteros (12 hoyos + 2 kalahas).
     - **side**: 0 para Jugador 1, 1 para Jugador 2.
@@ -304,8 +324,8 @@ def move(req: MoveRequest) -> MoveResponse:
     data = _invoke_motor(req)
 
     elapsed_ms: int = data["elapsed_ms"]
-    nodes: int      = data["nodes"]
-    prunes: int     = data["prunes"]
+    nodes: int      = data["stats"]["nodes"]
+    prunes: int     = data["stats"]["prunes"]
 
     _metrics.record(nodes, prunes, elapsed_ms)
 
@@ -322,7 +342,7 @@ def move(req: MoveRequest) -> MoveResponse:
 def healthz() -> dict:
     """
     Liveness probe para Kubernetes.
-    Responde 200 mientras el proceso esté vivo, sin importar el estado del motor.
+    Responde 200 mientras el proceso del backend esté vivo.
     """
     return {"status": "ok"}
 
@@ -331,20 +351,34 @@ def healthz() -> dict:
 def readyz() -> dict:
     """
     Readiness probe para Kubernetes.
-    Verifica que el binario del motor existe y es ejecutable.
+    Verifica que el motor remoto es accesible en la red.
     Retorna 503 si el motor no está disponible.
     """
-    if not os.path.isfile(MOTOR_BIN):
+    try:
+        with httpx.Client(timeout=5) as client:
+            response = client.get(f"{MOTOR_URL}/healthz")
+            if response.status_code != 200:
+                raise HTTPException(
+                    status_code=503,
+                    detail=f"Motor remoto respondió con {response.status_code}.",
+                )
+    except httpx.ConnectError:
         raise HTTPException(
             status_code=503,
-            detail=f"Binario del motor no encontrado: '{MOTOR_BIN}'.",
+            detail=f"No se puede conectar al motor remoto en {MOTOR_URL}.",
         )
-    if not os.access(MOTOR_BIN, os.X_OK):
+    except httpx.TimeoutException:
         raise HTTPException(
             status_code=503,
-            detail=f"El binario '{MOTOR_BIN}' no tiene permiso de ejecución.",
+            detail=f"Motor remoto no responde a /healthz (timeout).",
         )
-    return {"status": "ready", "motor_bin": MOTOR_BIN}
+    except Exception as exc:
+        raise HTTPException(
+            status_code=503,
+            detail=f"Error comunicando con el motor: {exc}",
+        )
+
+    return {"status": "ready", "motor_url": MOTOR_URL}
 
 
 @app.get("/metrics", summary="Métricas agregadas del motor")

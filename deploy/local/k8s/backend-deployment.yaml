@@ -1,0 +1,68 @@
+# deploy/local/k8s/backend-deployment.yaml
+# Despliegue del backend API FastAPI
+# Requisito: ≥ 3 réplicas en producción (para balanceo de carga)
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+  labels:
+    app: backend
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: backend
+  template:
+    metadata:
+      labels:
+        app: backend
+    spec:
+      containers:
+      - name: backend-api
+        image: mancala-backend:latest
+        imagePullPolicy: Never  # En local, usar imagen local
+        ports:
+        - containerPort: 8000
+          name: http
+        env:
+        - name: MOTOR_URL
+          value: "http://motor-svc:9001"
+        - name: DEFAULT_DEPTH
+          valueFrom:
+            configMapKeyRef:
+              name: backend-config
+              key: default_depth
+        - name: MOTOR_TIMEOUT
+          valueFrom:
+            configMapKeyRef:
+              name: backend-config
+              key: motor_timeout
+        - name: CORS_ORIGINS
+          valueFrom:
+            configMapKeyRef:
+              name: backend-config
+              key: cors_origins
+        resources:
+          requests:
+            memory: "256Mi"
+            cpu: "250m"
+          limits:
+            memory: "512Mi"
+            cpu: "500m"
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: 8000
+          initialDelaySeconds: 10
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 3
+        readinessProbe:
+          httpGet:
+            path: /readyz
+            port: 8000
+          initialDelaySeconds: 5
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 2

@@ -1,44 +1,85 @@
 # deploy/local/docker-compose.yml
 #
-# Levanta la aplicación completa con un solo comando:
+# Orquestación local de tres servicios INDEPENDIENTES:
+#   1. motor    - servidor HTTP en C++/OpenMP (puerto 9001 interno)
+#   2. backend  - API FastAPI que consume el motor (puerto 8000)
+#   3. frontend - cliente web en Nginx (puerto 8080)
 #
+# Comando para levantar:
 #   docker compose -f deploy/local/docker-compose.yml up --build
 #
-# Arquitectura (post-unificación del motor):
-#   - backend  : imagen Python con el motor C++ compilado en su interior.
-#                El backend invoca mancala_engine como subproceso local;
-#                no existe un servicio "motor" separado.
-#   - frontend : servidor Nginx que sirve la SPA y la conecta al backend.
-#
-# El contexto de build del backend apunta a la raíz del repositorio (../..)
-# para que su Dockerfile multi-etapa acceda tanto a motor/ como a backend/.
+# Arquitectura:
+#   [Usuario en navegador]
+#       ↓ HTTPS (navegador)
+#   [frontend:8080 - Nginx]
+#       ↓ fetch() JSON + CORS
+#   [backend:8000 - FastAPI]
+#       ↓ HTTP interno
+#   [motor:9001 - C++/OpenMP HTTP]
+
+version: "3.9"
 
 services:
 
-  backend:
+  # ─────────────────────────────────────────────────────────────────────────
+  # Servicio 1: Motor C++/OpenMP con servidor HTTP
+  # ─────────────────────────────────────────────────────────────────────────
+  motor:
     build:
-      context: ../..                  # raíz del repositorio
-      dockerfile: backend/Dockerfile  # multi-stage: compila motor + Python
+      context: ../..          # raíz del repositorio
+      dockerfile: motor/Dockerfile
+    container_name: mancala-motor
     ports:
-      - "8000:8000"
+      - "9001:9001"           # Puerto interno para testing
     environment:
-      MOTOR_BIN:     "/usr/local/bin/mancala_engine"
-      DEFAULT_DEPTH: "8"
-      MOTOR_TIMEOUT: "30"
-      CORS_ORIGINS:  "http://localhost:8080"
+      OMP_NUM_THREADS: "4"    # Ajusta según tu máquina
     healthcheck:
-      test: ["CMD", "python", "-c",
-             "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz')"]
+      test: ["CMD", "curl", "-f", "http://localhost:9001/healthz"]
       interval: 10s
       timeout: 5s
       retries: 3
       start_period: 15s
+    expose:
+      - "9001"                # Exposición interna a otros servicios
 
+  # ─────────────────────────────────────────────────────────────────────────
+  # Servicio 2: Backend API FastAPI
+  # ─────────────────────────────────────────────────────────────────────────
+  backend:
+    build:
+      context: ../..          # raíz del repositorio
+      dockerfile: backend/Dockerfile
+    container_name: mancala-backend
+    ports:
+      - "8000:8000"
+    environment:
+      MOTOR_URL: "http://motor:9001"  # URL interna hacia el motor
+      DEFAULT_DEPTH: "8"
+      MOTOR_TIMEOUT: "30"
+      CORS_ORIGINS: "http://localhost:8080"
+    depends_on:
+      motor:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    expose:
+      - "8000"
+
+  # ─────────────────────────────────────────────────────────────────────────
+  # Servicio 3: Frontend Nginx
+  # ─────────────────────────────────────────────────────────────────────────
   frontend:
     build:
       context: ../../frontend
+    container_name: mancala-frontend
     ports:
       - "8080:80"
     depends_on:
       backend:
         condition: service_healthy
+    expose:
+      - "80"

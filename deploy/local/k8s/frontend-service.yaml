@@ -1,0 +1,19 @@
+# deploy/local/k8s/frontend-service.yaml
+# Servicio para el frontend (NodePort para acceso desde el navegador)
+
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend-svc
+  labels:
+    app: frontend
+spec:
+  type: NodePort
+  selector:
+    app: frontend
+  ports:
+  - name: http
+    port: 80
+    targetPort: 80
+    nodePort: 30080  # Acceso local: localhost:30080
+    protocol: TCP

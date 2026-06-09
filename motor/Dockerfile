@@ -1,17 +1,8 @@
 # motor/Dockerfile
 #
-# Imagen STANDALONE del motor C++/OpenMP.
-# Útil para pruebas del motor de forma aislada (benchmark, CLI, smoke tests).
-# En producción el motor NO se ejecuta como servicio HTTP separado; el backend
-# lo incluye y lo invoca directamente (ver backend/Dockerfile).
-#
-# Uso standalone:
-#   docker build -t mancala-motor .
-#   docker run --rm mancala-motor                             # modo demo
-#   docker run --rm mancala-motor mancala_engine \
-#       --board 4 4 4 4 4 4 0 4 4 4 4 4 4 0 --side 0 --depth 8 --threads 4
-#   docker run --rm mancala-motor mancala_bench \
-#       --depth 10 --positions /opt/motor/tests/suite_midgame.txt --threads 4
+# Contenedor INDEPENDIENTE del motor C++/OpenMP con servidor HTTP.
+# Expone puerto 9001 para comunicación con el backend.
+# El motor NO está incrustado en el backend; es un servicio separado.
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Etapa 1: compilación
@@ -19,40 +10,73 @@
 FROM gcc:13-bookworm AS builder
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends cmake \
+    && apt-get install -y --no-install-recommends \
+       cmake \
+       curl \
+       git \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /opt/motor
 
-COPY CMakeLists.txt ./
-COPY src/           ./src/
-COPY bench/         ./bench/
-COPY tests/         ./tests/
+# Copiar fuentes
+COPY motor/CMakeLists.txt ./
+COPY motor/src/           ./src/
+COPY motor/bench/         ./bench/
+COPY motor/tests/         ./tests/
 
+# Instalar dependencias de desarrollo (nlohmann_json, cpp-httplib)
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+       nlohmann-json3-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+# Descargar cpp-httplib (header-only)
+RUN mkdir -p /opt/motor/include/httplib \
+     && curl -fsSL https://github.com/yhirose/cpp-httplib/releases/download/v0.11.5/httplib.h \
+         -o /opt/motor/include/httplib.h \
+     || curl -fsSL https://raw.githubusercontent.com/yhirose/cpp-httplib/master/httplib.h \
+         -o /opt/motor/include/httplib.h
+
+# Compilar
 RUN cmake -S . -B build \
         -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_PREFIX_PATH=/usr/include \
     && cmake --build build -j"$(nproc)"
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Etapa 2: imagen de ejecución mínima
+# Etapa 2: imagen de ejecución
 # ─────────────────────────────────────────────────────────────────────────────
-FROM debian:bookworm-slim
+# Use GCC base to ensure runtime libstdc++ compatibility with binaries
+FROM gcc:13-bookworm
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends libgomp1 \
     && rm -rf /var/lib/apt/lists/*
 
-# Binarios compilados
+# Usuario no-root
+RUN useradd -r -u 1001 -m motor
+
+# Copiar binarios compilados desde el builder
+COPY --from=builder /opt/motor/build/mancala_motor_http /usr/local/bin/mancala_motor_http
 COPY --from=builder /opt/motor/build/mancala_engine /usr/local/bin/mancala_engine
 COPY --from=builder /opt/motor/build/mancala_bench  /usr/local/bin/mancala_bench
-RUN chmod +x /usr/local/bin/mancala_engine /usr/local/bin/mancala_bench
 
-# Suites de posiciones para benchmark
-COPY tests/ /opt/motor/tests/
+RUN chmod +x /usr/local/bin/mancala_motor_http \
+             /usr/local/bin/mancala_engine \
+             /usr/local/bin/mancala_bench
 
-# Usuario no-root
-RUN useradd -r -u 1001 motor
-USER motor
+# Cambiar a usuario no-root
+USER motor:motor
 
-# Por defecto: modo demo del motor
-CMD ["mancala_engine"]
+# Puerto del servidor HTTP
+EXPOSE 9001
+
+# Comando por defecto: servidor HTTP
+CMD ["/usr/local/bin/mancala_motor_http"]
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Labels
+# ─────────────────────────────────────────────────────────────────────────────
+LABEL org.opencontainers.image.title="Mancala Motor HTTP"
+LABEL org.opencontainers.image.description="C++ motor for Kalah(6,4) with OpenMP parallelization and HTTP server"
+LABEL org.opencontainers.image.version="1.0.0"

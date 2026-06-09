@@ -3,5 +3,14 @@ kind: ConfigMap
 metadata:
   name: motor-config
 data:
-  OMP_NUM_THREADS: "4"
-  PROFUNDIDAD_DEFECTO: "5"
+  omp_num_threads: "4"  # Ajusta según tu máquina
+
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: backend-config
+data:
+  default_depth: "8"
+  motor_timeout: "30"
+  cors_origins: "http://localhost:8080,http://localhost:30080"

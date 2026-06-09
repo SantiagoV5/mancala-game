@@ -1,0 +1,18 @@
+# deploy/local/k8s/motor-service.yaml
+# Servicio para exponer el motor internamente
+
+apiVersion: v1
+kind: Service
+metadata:
+  name: motor-svc
+  labels:
+    app: motor
+spec:
+  type: ClusterIP
+  selector:
+    app: motor
+  ports:
+  - name: http
+    port: 9001
+    targetPort: 9001
+    protocol: TCP

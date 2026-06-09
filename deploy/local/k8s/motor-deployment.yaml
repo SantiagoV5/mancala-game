@@ -1,0 +1,56 @@
+# deploy/local/k8s/motor-deployment.yaml
+# Despliegue del motor C++/OpenMP con servidor HTTP
+# Un pod es suficiente en local; en la nube podría haber múltiples réplicas
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: motor
+  labels:
+    app: motor
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: motor
+  template:
+    metadata:
+      labels:
+        app: motor
+    spec:
+      containers:
+      - name: motor-http
+        image: mancala-motor:latest
+        imagePullPolicy: Never  # En local, usar imagen local
+        ports:
+        - containerPort: 9001
+          name: http
+        env:
+        - name: OMP_NUM_THREADS
+          valueFrom:
+            configMapKeyRef:
+              name: motor-config
+              key: omp_num_threads
+        resources:
+          requests:
+            memory: "256Mi"
+            cpu: "500m"
+          limits:
+            memory: "512Mi"
+            cpu: "1000m"
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: 9001
+          initialDelaySeconds: 10
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 3
+        readinessProbe:
+          httpGet:
+            path: /healthz
+            port: 9001
+          initialDelaySeconds: 5
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 2
