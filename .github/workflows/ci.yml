@@ -28,32 +28,32 @@ jobs:
   # ─────────────────────────────────────────────────────────────────────────────
   # Job 1: Compilar motor C++ y ejecutar pruebas unitarias
   # ─────────────────────────────────────────────────────────────────────────────
-motor:
-  name: Motor (C++ / OpenMP)
-  runs-on: ubuntu-latest
+  motor:
+    name: Motor (C++ / OpenMP)
+    runs-on: ubuntu-latest
 
-  steps:
-    - uses: actions/checkout@v4
+    steps:
+      - uses: actions/checkout@v4
 
-    - name: Instalar dependencias
-      run: |
-        sudo apt-get update
-        sudo apt-get install -y \
-          cmake \
-          g++ \
-          libomp-dev \
-          nlohmann-json3-dev
+      - name: Instalar dependencias
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            cmake \
+            g++ \
+            libomp-dev \
+            nlohmann-json3-dev
 
-    - name: Compilar motor
-      run: |
-        cmake -S motor -B motor/build \
-          -DCMAKE_BUILD_TYPE=Release
+      - name: Compilar motor
+        run: |
+          cmake -S motor -B motor/build \
+            -DCMAKE_BUILD_TYPE=Release
 
-        cmake --build motor/build -j$(nproc)
+          cmake --build motor/build -j$(nproc)
 
-    - name: Ejecutar pruebas unitarias
-      run: |
-        ctest --test-dir motor/build --output-on-failure
+      - name: Ejecutar pruebas unitarias
+        run: |
+          ctest --test-dir motor/build --output-on-failure
 
   # ─────────────────────────────────────────────────────────────────────────────
   # Job 2: Probar backend Python
