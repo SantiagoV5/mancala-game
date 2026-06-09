@@ -227,12 +227,12 @@ def _invoke_motor(req: MoveRequest) -> dict:
     }
 
     try:
-        with httpx.Client(timeout=MOTOR_TIMEOUT) as client:
-            response = client.post(
-                f"{MOTOR_URL}/move",
-                json=payload,
-                headers={"Content-Type": "application/json"},
-            )
+        response = httpx.post(
+            f"{MOTOR_URL}/move",
+            json=payload,
+            headers={"Content-Type": "application/json"},
+            timeout=MOTOR_TIMEOUT,
+        )
     except httpx.TimeoutException:
         _metrics.record_failure()
         raise HTTPException(
@@ -253,14 +253,7 @@ def _invoke_motor(req: MoveRequest) -> dict:
             detail=f"Error comunicando con el motor: {exc}",
         )
 
-    if response.status_code not in (200, 400, 422, 500):
-        _metrics.record_failure()
-        raise HTTPException(
-            status_code=502,
-            detail=f"Motor remoto respondió con status {response.status_code}. "
-                   f"Cuerpo: {response.text[:300]}",
-        )
-
+    # Cualquier código de estado distinto de 200 se convierte en 502 Bad Gateway
     if response.status_code != 200:
         _metrics.record_failure()
         try:
@@ -273,7 +266,7 @@ def _invoke_motor(req: MoveRequest) -> dict:
             detail = f"Motor retornó {response.status_code}: {response.text[:200]}"
 
         raise HTTPException(
-            status_code=response.status_code,
+            status_code=502,  # Traducimos a 502 para todos los errores del motor
             detail=detail,
         )
 
@@ -355,13 +348,12 @@ def readyz() -> dict:
     Retorna 503 si el motor no está disponible.
     """
     try:
-        with httpx.Client(timeout=5) as client:
-            response = client.get(f"{MOTOR_URL}/healthz")
-            if response.status_code != 200:
-                raise HTTPException(
-                    status_code=503,
-                    detail=f"Motor remoto respondió con {response.status_code}.",
-                )
+        response = httpx.get(f"{MOTOR_URL}/healthz", timeout=5)
+        if response.status_code != 200:
+            raise HTTPException(
+                status_code=503,
+                detail=f"Motor remoto respondió con {response.status_code}.",
+            )
     except httpx.ConnectError:
         raise HTTPException(
             status_code=503,
@@ -370,7 +362,7 @@ def readyz() -> dict:
     except httpx.TimeoutException:
         raise HTTPException(
             status_code=503,
-            detail=f"Motor remoto no responde a /healthz (timeout).",
+            detail="Motor remoto no responde a /healthz (timeout).",
         )
     except Exception as exc:
         raise HTTPException(
