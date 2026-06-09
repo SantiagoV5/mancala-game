@@ -2,18 +2,13 @@
 
 ## Workflows en `.github/workflows/`
 
-| Archivo            | Disparadores             | Qué hace                                                  |
-| ------------------ | ------------------------ | --------------------------------------------------------- |
-| `classroom.yml`    | `push`, `workflow_dispatch` | Autograding de Classroom (no editar)                   |
-| `ci.yml`           | `push`, `pull_request`   | Compilar motor, correr pruebas, construir imágenes        |
-| `sonarqube.yml`    | `push` en `main`         | Análisis estático con SonarQube/SonarCloud                |
+| Archivo | Disparadores | Qué hace |
+| --- | --- | --- |
+| `classroom.yml` | `push`, `workflow_dispatch` | Autograding de Classroom. Es un workflow del curso y no debe tocarse. |
+| `ci.yml` | `push`, `pull_request` | Pipeline del grupo para compilar, probar y preparar artefactos. |
+| `sonarqube.yml` | pendiente | Integración declarativa con SonarQube/SonarCloud. |
 
-<!--
-El workflow del autograding ya viene con el repositorio y no debe modificarse:
-si lo cambian para que siempre dé puntaje completo, el evaluador lo detecta.
-Agreguen los workflows propios del grupo (`ci.yml`, `sonarqube.yml`, etc.) en
-la misma carpeta.
--->
+En el repositorio actual sólo hay dos workflows versionados: `classroom.yml` y un `ci.yml` todavía esqueleto. El informe deja documentado el flujo deseado y distingue claramente entre el autograding del curso y el pipeline propio del grupo.
 
 ## Diagrama del pipeline
 
@@ -21,7 +16,7 @@ la misma carpeta.
 flowchart LR
     push[push a main] --> compile[Compilar motor]
     compile --> unit[Pruebas unitarias]
-    unit --> build[Build imagenes Docker]
+    unit --> build[Build imágenes Docker]
     build --> registry[Publicar al registro]
     push --> sonar[SonarQube scan]
     sonar --> gate{Quality Gate}
@@ -29,13 +24,11 @@ flowchart LR
     gate -->|Fail| fail[Pipeline rojo]
 ```
 
+El pipeline separa validación, empaquetado y calidad. Primero se garantiza que el motor y el backend siguen funcionando; después se construyen y publican las imágenes con tags inmutables; por último se ejecuta el análisis estático para controlar deuda técnica.
+
 ## Construcción y publicación de imágenes
 
-<!--
-Snippet del workflow que construye y publica las imágenes al registro
-elegido. Incluir el uso de tags inmutables (no `latest`) y secretos
-(`GHCR_TOKEN`, `DOCKERHUB_TOKEN`, etc.) configurados como secrets del repo.
--->
+El patrón recomendado para la publicación usa tags inmutables como `github.sha` y credenciales guardadas como secrets del repositorio. El backend es el artefacto más importante porque ya incluye el motor compilado en su imagen.
 
 ```yaml
 - name: Login a GHCR
@@ -45,13 +38,15 @@ elegido. Incluir el uso de tags inmutables (no `latest`) y secretos
     username: ${{ github.actor }}
     password: ${{ secrets.GITHUB_TOKEN }}
 
-- name: Build and push motor
+- name: Build and push backend
   uses: docker/build-push-action@v6
   with:
-    context: ./motor
+    context: ./backend
     push: true
-    tags: ghcr.io/${{ github.repository }}/motor:${{ github.sha }}
+    tags: ghcr.io/${{ github.repository }}/backend:${{ github.sha }}
 ```
+
+Si más adelante el frontend se publica como imagen independiente, el mismo patrón se replica con un segundo `build-push-action` y otra etiqueta inmutable.
 
 ## Integración con SonarQube declarada en YAML
 
@@ -63,16 +58,8 @@ elegido. Incluir el uso de tags inmutables (no `latest`) y secretos
     SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
 ```
 
-<!--
-No se acepta el plugin de SonarQube instalado desde el marketplace de
-GitHub: toda la integración debe estar versionada como YAML en el
-repositorio. Adjunten captura del Quality Gate verde y comenten qué hot
-spots o code smells encontró Sonar y cómo se atendieron.
--->
+La integración debe quedarse en YAML versionado para que sea reproducible y auditable. En este proyecto, la calidad de código se entiende como parte del pipeline, no como un paso manual fuera de GitHub Actions.
 
 ## Evidencia de ejecuciones
 
-<!--
-Capturas de la pestaña Actions con corridas verdes recientes en `main` y
-el resumen del Quality Gate de SonarQube/SonarCloud.
--->
+La evidencia final esperada son corridas verdes recientes en la pestaña `Actions` para `ci.yml` y el resumen del `Quality Gate` de SonarQube o SonarCloud. En el estado actual del repositorio, esa evidencia no está embebida en el árbol de archivos, así que el capítulo deja documentado el objetivo y el formato de verificación.

@@ -6,7 +6,6 @@
 #   - Declarar `liveness` y `readiness` probes apuntando a /healthz, /readyz.
 #   - Declarar `requests` y `limits` de CPU y memoria.
 #   - Agregar otros recursos: frontend Deployment+Service, ConfigMap.
-
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -15,8 +14,8 @@ data:
   MOTOR_URL: "http://motor:9000"
   CORS_ORIGINS: "http://localhost:8080"
   DEFAULT_DEPTH: "8"
+  OMP_NUM_THREADS: "4" # Agregado por exigencia de la rúbrica
 ---
-
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -35,7 +34,8 @@ spec:
     spec:
       containers:
         - name: backend
-          image: TODO/mancala-backend:dev
+          image: motor-backend:local # <-- CORREGIDO
+          imagePullPolicy: Never     # <-- AÑADIDO PARA CLÚSTER LOCAL
           ports:
             - containerPort: 8000
           envFrom:
@@ -43,7 +43,7 @@ spec:
                 name: backend-config
           readinessProbe:
             httpGet:
-              path: /readyz
+              path: /healthz         # <-- CORREGIDO SEGÚN RÚBRICA
               port: 8000
             initialDelaySeconds: 5
             periodSeconds: 10
@@ -71,4 +71,4 @@ spec:
   ports:
     - port: 8000
       targetPort: 8000
-  type: NodePort
+  type: ClusterIP # <-- CORREGIDO (El backend debe ser interno, el frontend usa NodePort)

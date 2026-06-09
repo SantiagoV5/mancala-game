@@ -1,0 +1,7 @@
+position,player,depth,threads,minimax_move,alphabeta_move,minimax_nodes,alphabeta_nodes,prunes,minimax_us,alphabeta_us
+0,P1,4,1,5,5,1168,512,90,70,35
+1,P1,4,1,2,2,812,402,65,48,31
+2,P2,4,1,7,7,740,554,57,59,38
+3,P1,4,1,2,2,692,409,64,41,25
+4,P2,4,1,10,10,651,298,44,40,21
+5,P1,4,1,4,4,656,341,57,32,23

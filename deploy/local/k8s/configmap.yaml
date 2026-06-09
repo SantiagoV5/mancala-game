@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: motor-config
+data:
+  OMP_NUM_THREADS: "4"
+  PROFUNDIDAD_DEFECTO: "5"
