@@ -46,12 +46,17 @@ client = TestClient(app, raise_server_exceptions=False)
 BOARD_INITIAL = [4, 4, 4, 4, 4, 4, 0, 4, 4, 4, 4, 4, 4, 0]
 
 # Respuesta JSON simulada que devolvería el motor C++.
+# El motor HTTP (http_server.cpp) anida nodes y prunes bajo "stats":
+#   response["stats"]["nodes"] = result.nodes_visited;
+#   response["stats"]["prunes"] = result.prunes;
 MOTOR_JSON_RESPONSE = {
     "move": 2,
     "evaluation": 1.0,
     "elapsed_ms": 42,
-    "nodes": 12345,
-    "prunes": 678,
+    "stats": {
+        "nodes": 12345,
+        "prunes": 678,
+    },
     "threads_used": 1,
 }
 
@@ -219,8 +224,8 @@ def test_move_response_values(mock_motor_ok):
     )
     body = r.json()
     assert body["move"] == MOTOR_JSON_RESPONSE["move"]
-    assert body["stats"]["nodes"] == MOTOR_JSON_RESPONSE["nodes"]
-    assert body["stats"]["prunes"] == MOTOR_JSON_RESPONSE["prunes"]
+    assert body["stats"]["nodes"] == MOTOR_JSON_RESPONSE["stats"]["nodes"]
+    assert body["stats"]["prunes"] == MOTOR_JSON_RESPONSE["stats"]["prunes"]
     assert body["threads_used"] == MOTOR_JSON_RESPONSE["threads_used"]
 
 
