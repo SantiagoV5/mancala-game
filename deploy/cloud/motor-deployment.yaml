@@ -1,0 +1,43 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mancala-motor
+  labels:
+    app: mancala-motor
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: mancala-motor
+  template:
+    metadata:
+      labels:
+        app: mancala-motor
+    spec:
+      containers:
+      - name: motor
+        image: ghcr.io/santiagoV5/proyecto-final-infraestructuras-2026-i-lucho-diaz/mancala-motor:4ee58201a3ad8b3657bb75b523027ff08eecc145
+        ports:
+        - containerPort: 9001
+        env:
+        - name: OMP_NUM_THREADS
+          value: "2"
+        resources:
+          requests:
+            memory: "128Mi"
+            cpu: "100m"
+          limits:
+            memory: "512Mi"
+            cpu: "500m"
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: 9001
+          initialDelaySeconds: 15
+          periodSeconds: 10
+        readinessProbe:
+          httpGet:
+            path: /healthz
+            port: 9001
+          initialDelaySeconds: 5
+          periodSeconds: 5

@@ -1,0 +1,40 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mancala-frontend
+  labels:
+    app: mancala-frontend
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mancala-frontend
+  template:
+    metadata:
+      labels:
+        app: mancala-frontend
+    spec:
+      containers:
+      - name: frontend
+        image: ghcr.io/santiagoV5/proyecto-final-infraestructuras-2026-i-lucho-diaz/mancala-frontend:4ee58201a3ad8b3657bb75b523027ff08eecc145
+        ports:
+        - containerPort: 80
+        resources:
+          requests:
+            memory: "64Mi"
+            cpu: "50m"
+          limits:
+            memory: "256Mi"
+            cpu: "200m"
+        livenessProbe:
+          httpGet:
+            path: /
+            port: 80
+          initialDelaySeconds: 15
+          periodSeconds: 10
+        readinessProbe:
+          httpGet:
+            path: /
+            port: 80
+          initialDelaySeconds: 5
+          periodSeconds: 5

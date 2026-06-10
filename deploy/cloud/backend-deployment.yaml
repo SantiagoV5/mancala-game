@@ -1,0 +1,43 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mancala-backend
+  labels:
+    app: mancala-backend
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: mancala-backend
+  template:
+    metadata:
+      labels:
+        app: mancala-backend
+    spec:
+      containers:
+      - name: backend
+        image: ghcr.io/santiagoV5/proyecto-final-infraestructuras-2026-i-lucho-diaz/mancala-backend:4ee58201a3ad8b3657bb75b523027ff08eecc145
+        ports:
+        - containerPort: 8000
+        envFrom:
+        - configMapRef:
+            name: mancala-config
+        resources:
+          requests:
+            memory: "128Mi"
+            cpu: "100m"
+          limits:
+            memory: "512Mi"
+            cpu: "500m"
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: 8000
+          initialDelaySeconds: 30
+          periodSeconds: 10
+        readinessProbe:
+          httpGet:
+            path: /readyz
+            port: 8000
+          initialDelaySeconds: 5
+          periodSeconds: 5
