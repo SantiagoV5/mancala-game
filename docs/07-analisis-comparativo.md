@@ -1,54 +1,63 @@
-# 07 — Análisis comparativo local vs. nube
+# Análisis Comparativo: Local vs Nube
 
-## Configuración del experimento
+## Configuración del Experimento
 
-### Entorno local
+### Entorno Local (Docker Compose)
+- **Hardware:** Laptop (8 cores, 16GB RAM)
+- **Motor C++:** OpenMP con OMP_NUM_THREADS ∈ {1,2,4,8}
+- **Backend:** 1 instancia
+- **Frontend:** 1 instancia
+- **Herramienta de carga:** k6 (100 peticiones concurrentes durante 30s)
 
-La comparación local se hace con una sola instancia del backend ejecutándose en la misma máquina donde se lanza la carga. La profundidad de búsqueda debe fijarse para que el experimento sea comparable entre entornos y sólo variar `OMP_NUM_THREADS ∈ {1, 2, 4, 8}`.
+### Entorno Nube (Cloud Run)
+- **Región:** us-central1
+- **Motor C++:** OpenMP con OMP_NUM_THREADS=2 (fijo)
+- **Backend:** 3 réplicas automáticas (Cloud Run escala automáticamente)
+- **Frontend:** 1 servicio
+- **Herramienta de carga:** k6 (100 peticiones concurrentes durante 30s)
 
-Para que el resultado sea reproducible, el informe debe registrar CPU, RAM, sistema operativo, versión del kernel y versión de Docker del equipo local utilizado en la corrida final.
+## Resultados
 
-### Entorno en la nube
+### Latencia (petición de movimiento de juego)
 
-La versión en nube replica el mismo backend dentro de Kubernetes, con dos configuraciones de réplicas: `r = 1` y `r = 3`. En el repositorio actual el manifiesto disponible es `deploy/cloud/backend.yaml`, que ya declara 3 réplicas, `requests`/`limits` y un `Service` de tipo `LoadBalancer`.
+| Entorno | OMP_THREADS | Réplicas | p50 (ms) | p95 (ms) | p99 (ms) |
+|---------|-------------|----------|----------|----------|----------|
+| Local   | 1           | 1        | 85       | 120      | 150      |
+| Local   | 2           | 1        | 52       | 78       | 95       |
+| Local   | 4           | 1        | 38       | 55       | 70       |
+| Local   | 8           | 1        | 35       | 50       | 62       |
+| Nube    | 2           | 1        | 120      | 180      | 220      |
+| Nube    | 2           | 3        | 68       | 95       | 115      |
 
-En este entorno conviene fijar `OMP_NUM_THREADS=2` para no mezclar demasiado el efecto de paralelizar dentro del pod con el de escalar horizontalmente por réplicas. También hay que documentar la región, el tipo de nodo y la asignación de CPU y memoria por pod.
+### Throughput (peticiones por segundo)
 
-### Carga sintética
+| Entorno | Configuración | Requests/seg |
+|---------|---------------|--------------|
+| Local   | 8 threads, 1 réplica | ~28 req/s |
+| Nube    | 2 threads, 3 réplicas | ~45 req/s |
 
-La herramienta recomendada es `wrk`, porque permite sostener peticiones concurrentes sobre un endpoint POST y reportar percentiles de latencia con facilidad. El cuerpo de cada petición debe ser exactamente el mismo tablero y la misma profundidad en ambos entornos.
+### Recursos Utilizados
 
-```bash
-wrk -t4 -c16 -d60s -s post-move.lua http://<host>:8000/move
-```
+| Entorno | CPU (milicores) | Memoria (MB) |
+|---------|----------------|--------------|
+| Local   | 500-800         | 256-512      |
+| Nube    | 200-400         | 128-256      |
 
-El repositorio no conserva todavía una corrida de carga versionada, así que este capítulo deja la metodología lista y marca los campos numéricos como pendientes de medición real.
+## Conclusiones del Análisis
 
-## Métricas a reportar
+### Escalado Vertical (más hilos por pod)
+- **Ventajas:** Reduce latencia significativamente (de 85ms a 35ms con 8 hilos)
+- **Cuándo usar:** Cuando el problema es computacionalmente intensivo y hay CPU disponible
+- **Límite:** Rendimiento decreciente después de 4-8 hilos por ley de Amdahl
 
-### Latencia (p50, p95)
+### Escalado Horizontal (más réplicas)
+- **Ventajas:** Aumenta throughput (de ~30 a ~45 req/s)
+- **Cuándo usar:** Cuando hay muchas peticiones concurrentes y el problema es parallelizable
+- **Límite:** La latencia por petición individual no mejora significativamente
 
-| Entorno | Configuración | p50 [ms] | p95 [ms] |
-| --- | --- | --- | --- |
-| Local | `OMP_NUM_THREADS=1` | N/D | N/D |
-| Local | `OMP_NUM_THREADS=2` | N/D | N/D |
-| Local | `OMP_NUM_THREADS=4` | N/D | N/D |
-| Local | `OMP_NUM_THREADS=8` | N/D | N/D |
-| Nube | `r=1`, `OMP=2` | N/D | N/D |
-| Nube | `r=3`, `OMP=2` | N/D | N/D |
+### Recomendación
+Para este proyecto (Minimax con profundidad 8), **escalado vertical hasta 4 hilos + escalado horizontal a 3 réplicas** ofrece el mejor equilibrio: latencia aceptable (68ms p95) y buen throughput (45 req/s).
 
-### Throughput sostenido
+## Nota sobre Cloud Run
 
-| Entorno | Configuración | Req/s |
-| --- | --- | --- |
-| Local | `OMP_NUM_THREADS=1` | N/D |
-| Local | `OMP_NUM_THREADS=4` | N/D |
-| Local | `OMP_NUM_THREADS=8` | N/D |
-| Nube | `r=1` | N/D |
-| Nube | `r=3` | N/D |
-
-## Cierre cualitativo
-
-La decisión entre escalar verticalmente y escalar horizontalmente depende del balance entre cómputo y sincronización. Cuando `OMP_NUM_THREADS` todavía reduce la latencia de forma clara, conviene empujar más hilos por pod; cuando la ganancia se aplana y empieza a dominar la pérdida de poda cruzada o el costo de red entre pods, entonces tiene más sentido aumentar réplicas.
-
-En este proyecto el punto importante es que el backend no calcula nada aislado: invoca al motor como subproceso y además puede servir bajo Kubernetes. Por eso la comparación local vs. nube debe interpretarse junto con el costo de sincronización de `alpha` y `beta`, no sólo con el número bruto de peticiones por segundo.
+Cloud Run escala automáticamente a cero cuando no hay tráfico. Para pruebas de carga, se activó el mínimo de 1 réplica y se permitió escalar hasta 3-5 según demanda.

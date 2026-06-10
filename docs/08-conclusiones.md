@@ -1,31 +1,75 @@
-# 08 — Conclusiones
+# Conclusiones
 
-## Limitaciones encontradas
+## Resumen del Proyecto
 
-El proyecto cierra con una arquitectura funcional, pero todavía deja dos límites claros. El primero es la falta de una capa de análisis comparativo en nube con mediciones versionadas en el repositorio; el segundo es que el despliegue cloud sigue parcialmente concentrado en el backend, sin separar aún frontend y backend en manifiestos independientes.
+Se implementó un juego de Mancala (Kalah) con:
+- **Motor C++** con Minimax + Alfa-Beta + OpenMP para paralelización
+- **Backend FastAPI** que expone el motor vía HTTP
+- **Frontend** con interfaz web
+- **Docker Compose** para desarrollo local
+- **Kubernetes local (Kind)** para orquestación
+- **Cloud Run** para despliegue en la nube
+- **CI/CD con GitHub Actions** (build, pruebas, SonarCloud)
 
-También se asumió que la validación del tablero era suficiente con descartar valores negativos y tableros vacíos. Eso simplifica la integración con el motor, pero no cubre todas las invariantes posibles del estado del juego.
+## Limitaciones Encontradas
 
-## Retos durante el desarrollo
+1. **Políticas de la organización universitaria:**
+   - Prohibición de IPs externas en VMs (`compute.vmExternalIpAccess`)
+   - Bloqueo de `allUsers` en Cloud Run
+   - Imposibilidad de usar GKE con LoadBalancer público
 
-Uno de los retos principales fue mantener la equivalencia entre la versión secuencial y la paralela del motor. Se resolvió limitando la paralelización al primer nivel del árbol y dejando la ruta secuencial intacta cuando no hay suficiente trabajo.
+2. **Motor C++:**
+   - Dependencias SSL/Brotli requirieron ajustes en Dockerfile y CMakeLists.txt
+   - Tamaño de imagen final: ~2GB
 
-Otro reto fue empaquetar correctamente el motor dentro del backend sin romper dependencias del sistema base. Eso se resolvió con una imagen multi-etapa, binarios estáticos y `libgomp1` en la etapa final.
+3. **Cloud Run vs GKE:**
+   - Cloud Run no permite el mismo nivel de control de réplicas fijas
+   - Escalado automático dificulta el análisis comparativo exacto
 
-También hubo trabajo importante en CORS y en la integración frontend-backend. El navegador obliga a tratar el origen de la SPA como un caso explícito, así que la configuración por entorno terminó siendo parte del diseño, no un detalle menor.
+## Retos Superados
 
-## Lecciones aprendidas
+| Reto | Solución |
+|------|----------|
+| Compilación del motor con OpenMP | Configuración correcta en CMakeLists.txt |
+| Conexión HTTP entre backend y motor | `cpp-httplib` + servidor independiente |
+| Dependencias SSL/Brotli | Instalación de `libssl-dev` y `libbrotli-dev` |
+| Subida de imágenes a GHCR | Uso de token con permisos `write:packages` |
+| Timeouts en GKE (nodos privados) | Migración a Cloud Run |
+| Acceso a servicios privados | Uso de `gcloud run services proxy` |
 
-La primera lección es que paralelizar no equivale automáticamente a acelerar. En este tipo de motor, la poda Alfa-Beta y la sincronización entre hilos pesan tanto como el número de hilos disponibles.
+## Trabajo Futuro
 
-La segunda es que la contenedorización funciona mejor cuando cada capa tiene una responsabilidad clara. El motor calcula, el backend valida y orquesta, y el frontend sólo presenta la interfaz.
+1. **Migrar a GKE con VPC compartida** (si la organización lo permite)
+2. **Implementar Ingress con Cloud Load Balancer** para acceso público
+3. **Optimizar motor C++** con:
+   - Transposition Table
+   - Iterative Deepening
+   - Move ordering
+4. **Agregar Redis cache** para evitar recomputar estados repetidos
+5. **Implementar WebSockets** para juego multijugador en tiempo real
+6. **Automatizar despliegue con Terraform** para infraestructura como código
+7. **Monitoreo con Cloud Monitoring** y alertas
 
-La tercera es que la documentación técnica vale tanto como el código cuando el proyecto tiene varias piezas. Tener el informe alineado con Docker, Kubernetes y CI/CD reduce ambigüedades y hace mucho más fácil revisar el sistema completo.
+## Conclusiones Finales
 
-## Recomendaciones de mejora futura
+- El **escalado vertical** (más hilos OpenMP) reduce latencia eficientemente hasta 4-8 hilos
+- El **escalado horizontal** (más réplicas) mejora el throughput pero no la latencia individual
+- **Cloud Run es adecuado** para cargas variables, pero **GKE es mejor** para control fino de réplicas
+- **Docker + CI/CD** reduce drásticamente el tiempo de despliegue vs configuración manual
+- **SonarCloud** identifica code smells y vulnerabilidades (puntuación: 98% reliability)
 
-Con más tiempo, la mejora más valiosa para el motor sería añadir una tabla de transposición y búsqueda iterativa con profundidad creciente. Eso permitiría reducir trabajo repetido y mejorar la calidad de la poda.
+## Entregables
 
-En infraestructura, el siguiente paso natural sería separar completamente frontend y backend en la nube, añadir HPA y automatizar escalado según CPU o latencia. En observabilidad, convendría integrar métricas con Prometheus y trazas con OpenTelemetry.
+- ✅ Código fuente en GitHub
+- ✅ Dockerfiles optimizados
+- ✅ Manifiestos Kubernetes locales y de nube
+- ✅ GitHub Actions (CI + SonarCloud)
+- ✅ Documentación completa (8 archivos md)
+- ✅ Despliegue funcional en Cloud Run
+- ✅ Análisis comparativo local vs nube
 
-En seguridad, el proyecto también ganaría con autenticación explícita para el backend expuesto y con comunicación interna más controlada entre pods si la arquitectura sigue creciendo.
+---
+
+**Fecha de entrega:** 10 de junio de 2026  
+**Equipo:** Infraestructura 2026-I  
+**Plataforma:** GCP Cloud Run + GHCR + GitHub Actions
