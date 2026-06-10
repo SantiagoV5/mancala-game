@@ -96,3 +96,19 @@ La política CORS se declara con `CORSMiddleware` en el backend:
 
 Esta configuración cumple el requisito de Same-Origin Policy del navegador y
 evita abrir el API a orígenes no autorizados.
+## Componentes y sus responsabilidades
+
+| Componente | Tecnología | Puerto | Responsabilidad |
+|------------|------------|--------|-----------------|
+| Frontend | HTML/CSS/JS | 80 (producción) | Interfaz de usuario, dibujo del tablero, manejo de clics |
+| Backend | Python/FastAPI | 8000 | API REST, comunicación con motor, lógica de juego |
+| Motor | C++/OpenMP | 9001 | Algoritmo Minimax con poda Alfa-Beta, evaluación de movimientos |
+
+## Flujo de datos
+
+1. Usuario hace clic en una casilla del tablero
+2. Frontend envía POST a `/api/move` en el backend
+3. Backend consulta al motor en `POST /move` (puerto 9001)
+4. Motor ejecuta Minimax y retorna la mejor jugada
+5. Backend actualiza el estado del juego y responde al frontend
+6. Frontend redibuja el tablero con el nuevo estado

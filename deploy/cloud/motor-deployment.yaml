@@ -16,7 +16,7 @@ spec:
     spec:
       containers:
       - name: motor
-        image: ghcr.io/santiagov5/proyecto-final-infraestructuras-2026-i-lucho-diaz/mancala-motor:4ee58201a3ad8b3657bb75b523027ff08eecc145
+        image: ghcr.io/SantiagoV5/mancala-game/mancala-motor:4ee58201a3ad8b3657bb75b523027ff08eecc145
         ports:
         - containerPort: 9001
         env:

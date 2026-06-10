@@ -16,7 +16,7 @@ spec:
     spec:
       containers:
       - name: frontend
-        image: ghcr.io/santiagov5/proyecto-final-infraestructuras-2026-i-lucho-diaz/mancala-frontend:4ee58201a3ad8b3657bb75b523027ff08eecc145
+        image: ghcr.io/SantiagoV5/mancala-game/mancala-frontend:4ee58201a3ad8b3657bb75b523027ff08eecc145
         ports:
         - containerPort: 80
         resources:
