@@ -16,7 +16,7 @@ spec:
     spec:
       containers:
       - name: backend
-        image: ghcr.io/santiagoV5/proyecto-final-infraestructuras-2026-i-lucho-diaz/mancala-backend:4ee58201a3ad8b3657bb75b523027ff08eecc145
+        image: ghcr.io/santiagov5/proyecto-final-infraestructuras-2026-i-lucho-diaz/mancala-backend:4ee58201a3ad8b3657bb75b523027ff08eecc145
         ports:
         - containerPort: 8000
         envFrom:

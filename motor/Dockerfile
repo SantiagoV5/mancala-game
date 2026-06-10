@@ -14,6 +14,10 @@ RUN apt-get update \
        cmake \
        curl \
        git \
+       libssl-dev \
+       libbrotli-dev \
+       zlib1g-dev \
+       pkg-config \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /opt/motor
@@ -37,20 +41,24 @@ RUN mkdir -p /opt/motor/include/httplib \
      || curl -fsSL https://raw.githubusercontent.com/yhirose/cpp-httplib/master/httplib.h \
          -o /opt/motor/include/httplib.h
 
-# Compilar
+# Compilar - forzando enlace con SSL, Brotli y Zlib
 RUN cmake -S . -B build \
         -DCMAKE_BUILD_TYPE=Release \
         -DCMAKE_PREFIX_PATH=/usr/include \
+        -DCMAKE_EXE_LINKER_FLAGS="-lssl -lcrypto -lbrotlidec -lbrotlienc -lz" \
     && cmake --build build -j"$(nproc)"
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Etapa 2: imagen de ejecución
 # ─────────────────────────────────────────────────────────────────────────────
-# Use GCC base to ensure runtime libstdc++ compatibility with binaries
 FROM gcc:13-bookworm
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends libgomp1 \
+    && apt-get install -y --no-install-recommends \
+       libgomp1 \
+       libssl3 \
+       libbrotli1 \
+       zlib1g \
     && rm -rf /var/lib/apt/lists/*
 
 # Usuario no-root
