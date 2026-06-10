@@ -1,32 +1,80 @@
-Paralelización del Motor Kalah(6,4) con OpenMP
+# Paralelización del Motor Kalah(6,4) con OpenMP
+
 Documentación Técnica Completa
+
 ---
-1. Arquitectura general del motor
-1.1 Visión de conjunto
-El motor está compuesto por dos clases principales definidas en `src/board.h` / `src/board.cpp` y `src/engine.h` / `src/engine.cpp`. La clase `Board` encapsula el estado del tablero y las reglas del juego; la clase `Engine` implementa los algoritmos de búsqueda sobre ese estado.
-La interfaz pública de `Engine` expone dos métodos de búsqueda:
+
+## 1. Visión General
+
+### 1.1 Estrategia: Root Parallelism
+
+La estrategia implementada es **Root Parallelism**: el único nivel del árbol de búsqueda que se distribuye entre hilos es el primero, es decir, el conjunto de movimientos legales disponibles desde la posición actual. Cada hilo recibe una partición de esos movimientos raíz y ejecuta una búsqueda Alfa-Beta secuencial completa e independiente sobre el subárbol correspondiente. Al finalizar todos los hilos, el hilo principal recorre los resultados parciales y selecciona el movimiento con la mayor puntuación.
+
+En términos formales, si la posición raíz tiene M movimientos legales y se dispone de p hilos, cada hilo recibe una partición de ⌈M/p⌉ o ⌊M/p⌋ movimientos y ejecuta la función de búsqueda completa de manera autónoma, sin comunicación con los demás hilos durante la búsqueda.
+
+### 1.2 Por qué se paraleliza únicamente la raíz
+
+Paralelizar únicamente la raíz es una decisión deliberada motivada por las dependencias de datos que caracterizan al algoritmo Alfa-Beta. En los niveles interiores del árbol, el valor de α que se pasa a un nodo depende del resultado que acaba de producir el nodo hermano anterior: cada llamada a `alpha_beta_search` actualiza α o β antes de explorar el siguiente hijo. Esta dependencia secuencial hace que distribuir trabajo en niveles internos requiera mecanismos de sincronización finos (como YBWC o PVS) para evitar que los hilos trabajen con cotas obsoletas.
+
+En la raíz, en cambio, no existe esa dependencia hacia arriba: no hay nodo padre que haya establecido una ventana previa. Los subárboles raíz son estructuralmente independientes, lo que permite asignarlos a hilos sin ninguna comunicación entre ellos durante la búsqueda.
+
+### 1.3 Ventajas de Root Parallelism
+
+- **Ausencia total de comunicación** entre hilos durante la búsqueda. No existen variables α ni β compartidas que requieran exclusión mutua, operaciones atómicas ni reducción incremental.
+- **Eliminación de condiciones de carrera por diseño**. Cada hilo opera sobre su propio estado local; el único recurso compartido es el vector de resultados, y cada hilo escribe en una posición distinta.
+- **Simplicidad de implementación**. La región paralela completa se reduce a un único `#pragma omp parallel for` sin directivas adicionales.
+- **Corrección garantizada**. El árbol explorado es idéntico al de la variante secuencial.
+
+### 1.4 Limitaciones de Root Parallelism
+
+- **Granularidad fija**: el grado de paralelismo está limitado por el número de movimientos raíz disponibles. En Kalah(6,4), como máximo 6 hoyos, lo que limita el paralelismo a 6 hilos máximo.
+- **Sin aceleración de podas entre subárboles**: al lanzar todos los subárboles simultáneamente con ventana (−∞, +∞), ningún hilo puede beneficiarse de las cotas α/β establecidas por los demás.
+
+---
+
+## 2. Arquitectura del Motor
+
+### 2.1 Componentes principales
+El motor está compuesto por dos clases principales:
+
+- **`Board`** (definida en `src/board.h` / `src/board.cpp`): encapsula el estado del tablero y las reglas del juego.
+- **`Engine`** (definida en `src/engine.h` / `src/engine.cpp`): implementa los algoritmos de búsqueda sobre ese estado.
+
+### 2.2 Interfaz pública de búsqueda
+
+La clase `Engine` expone dos métodos de búsqueda:
+
 ```cpp
 Result minimax(const Board& board, Board::Player player, int depth) const;
 Result alpha_beta(const Board& board, Board::Player player, int depth, int threads = 1) const;
 ```
-Ambos devuelven una estructura `Result` que agrupa el movimiento óptimo encontrado, su evaluación numérica, el número de nodos visitados y el número de podas realizadas:
+
+Ambos devuelven una estructura `Result` que agrupa los resultados de la búsqueda:
+
 ```cpp
 struct Result {
-    int best_move = -1;
-    double evaluation = 0.0;
-    std::uint64_t nodes_visited = 0;
-    std::uint64_t prunes = 0;
+    int best_move = -1;                    // Movimiento óptimo encontrado
+    double evaluation = 0.0;               // Evaluación numérica
+    std::uint64_t nodes_visited = 0;       // Nodos explorados
+    std::uint64_t prunes = 0;              // Número de podas realizadas
 };
 ```
-El punto de entrada CLI (`src/main.cpp`) invoca siempre a `alpha_beta`, serializa el resultado en JSON y lo envía a `stdout` para que el backend Python lo consuma vía `subprocess`. El binario de benchmark (`bench/bench.cpp`) invoca secuencialmente a `minimax` y a `alpha_beta` sobre cada posición del archivo de pruebas, mide el tiempo de cada llamada con `omp_get_wtime()` y escribe los resultados en CSV.
-1.2 Representación del tablero
-El tablero de Kalah(6,4) se representa como un arreglo de 14 enteros (`Board::State`, alias de `std::array<int, 14>`):
+
+**Puntos de entrada**:
+- El CLI (`src/main.cpp`) invoca `alpha_beta`, serializa el resultado en JSON y lo envía a `stdout` para consumo del backend Python.
+- El binario de benchmark (`bench/bench.cpp`) invoca ambos algoritmos sobre cada posición, mide tiempos con `omp_get_wtime()` y escribe resultados en CSV.
+
+### 2.3 Representación del tablero
+El tablero de Kalah(6,4) se representa como un arreglo de 14 enteros:
+
 ```
 Índice:   0   1   2   3   4   5  [6]   7   8   9  10  11  12  [13]
           ──────────────────────  ──   ──────────────────────────  ──
           Hoyos de Player1        K1   Hoyos de Player2            K2
 ```
-Las constantes definidas en `board.h` fijan estos rangos:
+
+Las constantes definidas en `board.h`:
+
 ```cpp
 static constexpr int kPlayer1PitsStart = 0;
 static constexpr int kPlayer1Store     = 6;
@@ -34,9 +82,12 @@ static constexpr int kPlayer2PitsStart = 7;
 static constexpr int kPlayer2Store     = 13;
 static constexpr int kPitsPerSide      = 6;
 ```
-El estado inicial (`Board::Board()`) coloca 4 semillas en cada hoyo y 0 en cada almacén.
-1.3 Generación de movimientos legales
-El método `Board::legal_moves(Player player)` recorre los 6 hoyos del lado del jugador indicado y devuelve los índices de todos los que tienen al menos una semilla:
+
+El estado inicial coloca 4 semillas en cada hoyo y 0 en cada almacén.
+
+### 2.4 Generación de movimientos legales
+El método `Board::legal_moves(Player player)` devuelve los índices de todos los hoyos del jugador que tienen al menos una semilla:
+
 ```cpp
 std::vector<int> Board::legal_moves(Player player) const {
     std::vector<int> moves;
@@ -51,16 +102,22 @@ std::vector<int> Board::legal_moves(Player player) const {
     return moves;
 }
 ```
-El orden de iteración es determinista (de menor a mayor índice), lo que garantiza que la lista de movimientos sea idéntica en cada llamada para el mismo estado. Esto es relevante para la reproducibilidad de resultados entre la variante secuencial y la paralela.
-1.4 Aplicación de un movimiento y reglas del juego
+
+El orden de iteración es determinista (de menor a mayor índice), garantizando reproducibilidad de resultados entre variante secuencial y paralela.
+
+### 2.5 Aplicación de movimientos y reglas del juego
+
 `Board::apply_move(int pit_index, Player player, bool* extra_turn)` devuelve un nuevo objeto `Board` sin modificar el original (semántica de valor, tablero inmutable):
-Copia el tablero actual en `Board next(*this)`.
-Distribuye las semillas del hoyo elegido en sentido horario, saltando el almacén del oponente.
-Detecta si el último grano cayó en el almacén propio (turno extra) o en un hoyo vacío propio con semillas capturables en el hoyo opuesto (captura).
-Si el tablero resultante es terminal, llama a `collect_remaining_seeds()` para mover todas las semillas restantes a los almacenes correspondientes.
-Devuelve `next` por valor.
-La inmutabilidad del tablero es un detalle de diseño fundamental para la corrección de la búsqueda paralela: cada hilo crea su propia copia del tablero al aplicar su movimiento raíz, sin acceder al tablero original de manera que interfiera con otros hilos.
-1.5 Función de evaluación estática
+
+1. Copia el tablero actual en `Board next(*this)`.
+2. Distribuye las semillas del hoyo elegido en sentido horario, saltando el almacén del oponente.
+3. Detecta si el último grano cayó en el almacén propio (turno extra) o en un hoyo vacío propio con semillas capturables (captura).
+4. Si el tablero es terminal, ejecuta `collect_remaining_seeds()`.
+5. Devuelve `next` por valor.
+
+**Aspecto crítico**: la inmutabilidad del tablero es fundamental para la corrección de la búsqueda paralela. Cada hilo crea su propia copia al aplicar su movimiento raíz, sin interferir con otros hilos.
+
+### 2.6 Función de evaluación estática
 Cuando la búsqueda alcanza profundidad 0 o un nodo terminal, se invoca `Engine::evaluate`:
 ```cpp
 double Engine::evaluate(const Board& board, Board::Player player) const {
